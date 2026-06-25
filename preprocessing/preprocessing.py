@@ -122,7 +122,7 @@ def run_scrublet(adata_in, plot_loc):
 
 
 def regress_cell_cycle(adata_in):
-    cell_cycle_genes = pd.read_csv("https://raw.githubusercontent.com/hbc/tinyatlas/master/cell_cycle/Homo_sapiens.csv")
+    cell_cycle_genes = pd.read_csv(Path(__file__).parent / "Homo_sapiens_cell_cycle.csv")
     mg = mygene.MyGeneInfo()
     results = mg.querymany(cell_cycle_genes["geneID"].tolist(),
                            scopes="ensembl.gene", fields="symbol", species="human")
