@@ -163,7 +163,7 @@ mkdir -p "$CR_OUTDIR"
 
 echo "=== Stage 1: Cell Ranger ==="
 
-declare -a CR_JOBS
+CR_JOB_IDS=""   # colon-separated SLURM job IDs, empty if none submitted
 
 for sample in "${SAMPLES[@]}"; do
     csv_file="${CR_OUTDIR}/${sample}.csv"
@@ -197,7 +197,7 @@ CSV
             --mem="${CR_MEM}" \
             --time="${CR_TIME}" \
             --wrap "$WRAP_CMD")
-        CR_JOBS+=("$job_id")
+        CR_JOB_IDS="${CR_JOB_IDS:+${CR_JOB_IDS}:}${job_id}"
         echo "    Submitted Cell Ranger job $job_id"
     else
         (cd "$CR_OUTDIR" && cellranger multi \
@@ -222,9 +222,8 @@ echo "=== Stages 2-4: CellBender / Preprocessing / Integration ==="
 
 if [ "$MODE" = "slurm" ]; then
     dep_flag=""
-    if [ ${#CR_JOBS[@]} -gt 0 ]; then
-        dep_str=$(IFS=:; echo "${CR_JOBS[*]}")
-        dep_flag="--dependency=afterok:${dep_str}"
+    if [ -n "$CR_JOB_IDS" ]; then
+        dep_flag="--dependency=afterok:${CR_JOB_IDS}"
     fi
 
     job_id=$(sbatch --parsable $dep_flag \
@@ -242,8 +241,8 @@ bash "${PREPROCESSING_DIR}/run_preprocessing.sh" \
 LAUNCHER
     )
     echo "  Submitted preprocessing launcher job $job_id"
-    if [ ${#CR_JOBS[@]} -gt 0 ]; then
-        echo "  (depends on Cell Ranger jobs: ${CR_JOBS[*]})"
+    if [ -n "$CR_JOB_IDS" ]; then
+        echo "  (depends on Cell Ranger jobs: ${CR_JOB_IDS})"
     fi
 else
     bash "${PREPROCESSING_DIR}/run_preprocessing.sh" \
