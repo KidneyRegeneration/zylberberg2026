@@ -14,7 +14,6 @@ from matplotlib.pyplot import rc_context
 import scrublet as scr
 from scipy.sparse import csr_matrix
 import seaborn as sns
-import mygene
 import random
 
 random.seed(42)
@@ -122,11 +121,9 @@ def run_scrublet(adata_in, plot_loc):
 
 
 def regress_cell_cycle(adata_in):
-    cell_cycle_genes = pd.read_csv(Path(__file__).parent / "Homo_sapiens_cell_cycle.csv")
-    mg = mygene.MyGeneInfo()
-    results = mg.querymany(cell_cycle_genes["geneID"].tolist(),
-                           scopes="ensembl.gene", fields="symbol", species="human")
-    id_to_symbol = {r["query"]: r.get("symbol") for r in results}
+    here = Path(__file__).parent
+    cell_cycle_genes = pd.read_csv(here / "Homo_sapiens_cell_cycle.csv")
+    id_to_symbol = pd.read_csv(here / "cell_cycle_id_to_symbol.csv").set_index("geneID")["Symbol"]
     cell_cycle_genes["Symbol"] = cell_cycle_genes["geneID"].map(id_to_symbol)
     cell_cycle_genes_g2m = list(cell_cycle_genes[cell_cycle_genes.phase == "G2/M"].Symbol)
     cell_cycle_genes_s = list(cell_cycle_genes[cell_cycle_genes.phase == "S"].Symbol)
@@ -232,7 +229,7 @@ def pp(path, qc_loc, sample):
     sc.tl.umap(adata)
     
     with rc_context({'figure.figsize': (8, 8)}):
-        sc.pl.umap(adata, color = ["DKCC", "total_counts", "leiden", "pct_counts_mt", "phase"], s = 20, show=False, ncols=5)
+        sc.pl.umap(adata, color = ["total_counts", "leiden", "pct_counts_mt", "phase"], s = 20, show=False, ncols=5)
     plt.savefig(qc_loc / "umap.png", bbox_inches="tight")
 
     return adata

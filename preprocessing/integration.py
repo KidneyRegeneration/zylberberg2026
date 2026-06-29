@@ -81,8 +81,6 @@ def post_process(int_sample, output_h5ad):
     sc.pp.neighbors(int_sample, use_rep='X_scanorama', n_neighbors=15)
     sc.tl.leiden(int_sample, resolution=1, flavor="igraph" , n_iterations=2)
     sc.tl.umap(int_sample)
-    int_sample.obs["DKCC"] = int_sample.obs["DKCC"].replace("NPC-like", "unassigned") # Reclassify NPC-like as unassigned.
-    int_sample.obs["LineageID"] = int_sample.obs["LineageID"].replace("NPC-like", "unassigned") # Reclassify NPC-like as unassigned.
     int_sample.write_h5ad(output_h5ad, compression="gzip")
 
     return int_sample
@@ -92,7 +90,7 @@ def integration_qc(int_sample, plot_loc):
     plot_loc = Path(plot_loc)
     plot_loc.mkdir(exist_ok=True)
     age = int_sample.obs["age"].unique()[0]
-    sc.pl.umap(int_sample, color=['sample', 'leiden',  "phase", "DKCC"], show=False)
+    sc.pl.umap(int_sample, color=['sample', 'leiden',  "phase",], show=False)
     plt.savefig(plot_loc / f"{age}_umap.png", dpi=300, bbox_inches="tight")
 
     

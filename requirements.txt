@@ -34,7 +34,6 @@ pynndescent==0.5.13
 pyparsing==3.2.3
 python-dateutil==2.9.0.post0
 pytz==2025.2
-mygene
 scanorama==1.7.4
 setuptools
 scanpy==1.10.2

@@ -162,7 +162,7 @@ if [[ "$START_FROM" = "cellbender" || "$START_FROM" = "preprocessing" ]]; then
             WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${SCRIPT_DIR}/preprocessing.py -i ${cb_filtered} -o ${pp_outdir} -s ${sample}"
             job_id=$(sbatch --parsable $dep_flag \
                 --job-name="pp_${sample}" \
-                --paritition=prod_short,prod_med,prod_long \
+                --partition=prod_short,prod_med,prod_long \
                 --cpus-per-task=8 --mem=64G --time=02:00:00 \
                 --wrap "$WRAP_CMD")
             PP_JOBS[$sample]=$job_id
