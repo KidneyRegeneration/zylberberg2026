@@ -1,0 +1,237 @@
+#!/bin/bash
+# reproduce.sh — end-to-end reproduction of the Zylberberg 2026 scRNA-seq pipeline.
+#
+# Stages:
+#   1. Cell Ranger  — FASTQ → gene count matrices (one job per sample)
+#   2. CellBender   — ambient RNA removal (GPU)
+#   3. Preprocessing — QC, doublet removal, normalisation, clustering
+#   4. Integration  — Scanorama batch correction per timepoint
+#
+# Stages 2-4 are orchestrated by preprocessing/run_preprocessing.sh.
+# In SLURM mode, stages 2-4 are submitted as a launcher job that depends
+# on all Cell Ranger jobs completing successfully.
+#
+# Usage:
+#   bash reproduce.sh --fastq-dir /path/to/fastqs --output-dir /path/to/output \
+#                     --container ghcr.io/kidneyregeneration/zylberberg2026:main \
+#                     --cellbender-container /path/to/cellbender.sif
+
+set -euo pipefail
+shopt -s nullglob
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PREPROCESSING_DIR="${SCRIPT_DIR}/preprocessing"
+
+# ─── Defaults ────────────────────────────────────────────────────────────────
+
+MODE="slurm"
+FASTQ_DIR=""
+OUTPUT_DIR=""
+CONTAINER="docker://ghcr.io/kidneyregeneration/zylberberg2026:main"
+CELLBENDER_CONTAINER="docker://us.gcr.io/broad-dsde-methods/cellbender:0.3.0"
+REF="/group/kidn3/scRNA_datasets/genomes/refdata-gex-GRCh38-2024-A"
+PROBESET="/group/kidn3/scRNA_datasets/probe_sets/Chromium_Human_Transcriptome_Probe_Set_v1.1.0_GRCh38-2024-A.csv"
+
+# Cell Ranger SLURM resources
+CR_PARTITION="prod_long"
+CR_CPUS=32
+CR_MEM="256G"
+CR_TIME="3-00:00:00"
+
+# ─── Usage ───────────────────────────────────────────────────────────────────
+
+usage() {
+    cat <<EOF
+Usage: $0 [OPTIONS]
+
+Required:
+  -f, --fastq-dir DIR              Directory containing all sample FASTQ files.
+                                   Files must follow 10x naming:
+                                   {SAMPLE}_S1_L00{N}_R{1,2}_001.fastq.gz
+  -o, --output-dir DIR             Root directory for all pipeline outputs.
+  -C, --container IMAGE            Singularity/Apptainer image for preprocessing
+                                   and integration steps.
+
+Optional:
+  -b, --cellbender-container IMAGE CellBender container image.
+                                   (default: docker://us.gcr.io/broad-dsde-methods/cellbender:0.3.0)
+  -r, --ref DIR                    Cell Ranger reference genome directory.
+                                   (default: $REF)
+  -p, --probeset CSV               Cell Ranger probe set CSV.
+                                   (default: $PROBESET)
+  -m, --mode MODE                  Execution mode: local or slurm. (default: slurm)
+  -h, --help                       Show this help.
+
+Output structure:
+  OUTPUT_DIR/
+  ├── cellranger/{SAMPLE}/         Cell Ranger outputs
+  └── processed/
+      ├── {SAMPLE}/cellbender/     CellBender outputs
+      ├── {SAMPLE}/preprocessing/  Preprocessed h5ad + QC plots
+      └── integration/             Integrated h5ad per timepoint
+EOF
+    exit 0
+}
+
+# ─── Argument parsing ─────────────────────────────────────────────────────────
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -f|--fastq-dir)            FASTQ_DIR="$2";             shift 2 ;;
+        -o|--output-dir)           OUTPUT_DIR="$2";            shift 2 ;;
+        -C|--container)            CONTAINER="$2";             shift 2 ;;
+        -b|--cellbender-container) CELLBENDER_CONTAINER="$2"; shift 2 ;;
+        -r|--ref)                  REF="$2";                   shift 2 ;;
+        -p|--probeset)             PROBESET="$2";              shift 2 ;;
+        -m|--mode)                 MODE="$2";                  shift 2 ;;
+        -h|--help) usage ;;
+        *) echo "Unknown argument: $1"; usage ;;
+    esac
+done
+
+# ─── Validation ──────────────────────────────────────────────────────────────
+
+[[ -z "$FASTQ_DIR"  ]] && { echo "Error: --fastq-dir is required";  usage; }
+[[ -z "$OUTPUT_DIR" ]] && { echo "Error: --output-dir is required"; usage; }
+[[ -z "$CONTAINER"  ]] && { echo "Error: --container is required";  usage; }
+[[ "$MODE" != "local" && "$MODE" != "slurm" ]] && {
+    echo "Error: --mode must be 'local' or 'slurm'"; exit 1; }
+
+FASTQ_DIR=$(realpath "$FASTQ_DIR")
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR=$(realpath "$OUTPUT_DIR")
+
+[[ ! -d "$FASTQ_DIR" ]] && { echo "Error: FASTQ directory not found: $FASTQ_DIR"; exit 1; }
+[[ ! -d "$REF"       ]] && { echo "Error: Reference genome not found: $REF"; exit 1; }
+[[ ! -f "$PROBESET"  ]] && { echo "Error: Probe set CSV not found: $PROBESET"; exit 1; }
+
+if [ "$MODE" = "local" ] && ! command -v cellranger &>/dev/null; then
+    echo "Error: 'cellranger' not found in PATH. Install it or use --mode slurm."
+    exit 1
+fi
+
+# ─── Discover samples from FASTQ filenames ────────────────────────────────────
+# Files are named {SAMPLE}_S1_L001_R1_001.fastq.gz in a flat directory.
+
+mapfile -t SAMPLES < <(
+    find "$FASTQ_DIR" -maxdepth 1 -name "*_L001_R1_001.fastq.gz" \
+    | xargs -I{} basename {} \
+    | sed 's/_S[0-9]*_L[0-9]*_R[0-9]*_[0-9]*.fastq.gz//' \
+    | sort -u
+)
+
+if [ ${#SAMPLES[@]} -eq 0 ]; then
+    echo "Error: no FASTQ files found in $FASTQ_DIR"
+    echo "       Expected naming: {SAMPLE}_S1_L001_R1_001.fastq.gz"
+    exit 1
+fi
+
+echo "========================================"
+echo "  Zylberberg 2026 — reproduce.sh"
+echo "========================================"
+echo "Mode:          $MODE"
+echo "FASTQs:        $FASTQ_DIR"
+echo "Output:        $OUTPUT_DIR"
+echo "Container:     $CONTAINER"
+echo "CellBender:    $CELLBENDER_CONTAINER"
+echo "Reference:     $REF"
+echo "Samples (${#SAMPLES[@]}):"
+for s in "${SAMPLES[@]}"; do echo "  $s"; done
+echo ""
+
+CR_OUTDIR="${OUTPUT_DIR}/cellranger"
+PROCESSED_DIR="${OUTPUT_DIR}/processed"
+mkdir -p "$CR_OUTDIR"
+
+# ─── Stage 1: Cell Ranger ────────────────────────────────────────────────────
+
+echo "=== Stage 1: Cell Ranger ==="
+
+declare -a CR_JOBS
+
+for sample in "${SAMPLES[@]}"; do
+    csv_file="${CR_OUTDIR}/${sample}.csv"
+
+    # Write per-sample multi config
+    cat > "$csv_file" <<CSV
+[gene-expression]
+reference,${REF}
+probe-set,${PROBESET}
+create-bam,false
+
+[libraries]
+fastq_id,fastqs,feature_types
+${sample},${FASTQ_DIR},Gene Expression
+CSV
+
+    sample_outdir="${CR_OUTDIR}/${sample}"
+
+    if [ -f "${sample_outdir}/outs/multi/count/raw_feature_bc_matrix.h5" ]; then
+        echo "  $sample — already complete, skipping"
+        continue
+    fi
+
+    echo "  $sample"
+    if [ "$MODE" = "slurm" ]; then
+        WRAP_CMD="cd ${CR_OUTDIR} && module load cellranger && cellranger multi --id ${sample} --csv ${csv_file} --localcores ${CR_CPUS} --localmem 250"
+        job_id=$(sbatch --parsable \
+            --job-name="cr_${sample}" \
+            --partition="${CR_PARTITION}" \
+            --cpus-per-task="${CR_CPUS}" \
+            --mem="${CR_MEM}" \
+            --time="${CR_TIME}" \
+            --wrap "$WRAP_CMD")
+        CR_JOBS+=("$job_id")
+        echo "    Submitted Cell Ranger job $job_id"
+    else
+        (cd "$CR_OUTDIR" && cellranger multi \
+            --id "$sample" \
+            --csv "$csv_file" \
+            --localcores "$(nproc)" \
+            --localmem 250)
+    fi
+done
+echo ""
+
+# ─── Stages 2-4: CellBender → Preprocessing → Integration ───────────────────
+# Orchestrated by preprocessing/run_preprocessing.sh.
+# In SLURM mode this runs as a lightweight launcher job that depends on all
+# Cell Ranger jobs, and itself submits the CellBender/preprocessing/integration
+# jobs with their own dependencies.
+
+PP_CMD="bash ${PREPROCESSING_DIR}/run_preprocessing.sh \
+    --cellranger-dir ${CR_OUTDIR} \
+    --container ${CONTAINER} \
+    --cellbender-container ${CELLBENDER_CONTAINER} \
+    --output-dir ${PROCESSED_DIR} \
+    --mode ${MODE}"
+
+echo "=== Stages 2-4: CellBender / Preprocessing / Integration ==="
+
+if [ "$MODE" = "slurm" ]; then
+    dep_flag=""
+    if [ ${#CR_JOBS[@]} -gt 0 ]; then
+        dep_str=$(IFS=:; echo "${CR_JOBS[*]}")
+        dep_flag="--dependency=afterok:${dep_str}"
+    fi
+
+    job_id=$(sbatch --parsable $dep_flag \
+        --job-name="pp_launcher" \
+        --partition=prod_short,prod_med,prod_long \
+        --cpus-per-task=1 --mem=4G --time=00:30:00 \
+        --wrap "$PP_CMD")
+    echo "  Submitted preprocessing launcher job $job_id"
+    if [ ${#CR_JOBS[@]} -gt 0 ]; then
+        echo "  (depends on Cell Ranger jobs: ${CR_JOBS[*]})"
+    fi
+else
+    eval "$PP_CMD"
+fi
+
+echo ""
+echo "=== Pipeline submitted ==="
+if [ "$MODE" = "slurm" ]; then
+    echo ""
+    echo "Monitor progress with:"
+    echo "  squeue -u \$USER"
+fi
