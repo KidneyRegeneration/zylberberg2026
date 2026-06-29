@@ -19,8 +19,15 @@
 set -euo pipefail
 shopt -s nullglob
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SCRIPT_DIR=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
 PREPROCESSING_DIR="${SCRIPT_DIR}/preprocessing"
+
+# Verify the preprocessing script is where we expect it
+if [[ ! -f "${PREPROCESSING_DIR}/run_preprocessing.sh" ]]; then
+    echo "Error: cannot find preprocessing/run_preprocessing.sh relative to this script."
+    echo "       Script dir resolved to: ${SCRIPT_DIR}"
+    exit 1
+fi
 
 # ─── Defaults ────────────────────────────────────────────────────────────────
 
@@ -198,13 +205,9 @@ echo ""
 # In SLURM mode this runs as a lightweight launcher job that depends on all
 # Cell Ranger jobs, and itself submits the CellBender/preprocessing/integration
 # jobs with their own dependencies.
-
-PP_CMD="bash ${PREPROCESSING_DIR}/run_preprocessing.sh \
-    --cellranger-dir ${CR_OUTDIR} \
-    --container ${CONTAINER} \
-    --cellbender-container ${CELLBENDER_CONTAINER} \
-    --output-dir ${PROCESSED_DIR} \
-    --mode ${MODE}"
+#
+# Paths are written literally into the submitted script via a heredoc so that
+# SLURM does not need to resolve any variables at job runtime.
 
 echo "=== Stages 2-4: CellBender / Preprocessing / Integration ==="
 
@@ -219,13 +222,27 @@ if [ "$MODE" = "slurm" ]; then
         --job-name="pp_launcher" \
         --partition=prod_short,prod_med,prod_long \
         --cpus-per-task=1 --mem=4G --time=00:30:00 \
-        --wrap "$PP_CMD")
+        <<LAUNCHER
+#!/bin/bash
+bash "${PREPROCESSING_DIR}/run_preprocessing.sh" \
+    --cellranger-dir "${CR_OUTDIR}" \
+    --container "${CONTAINER}" \
+    --cellbender-container "${CELLBENDER_CONTAINER}" \
+    --output-dir "${PROCESSED_DIR}" \
+    --mode slurm
+LAUNCHER
+    )
     echo "  Submitted preprocessing launcher job $job_id"
     if [ ${#CR_JOBS[@]} -gt 0 ]; then
         echo "  (depends on Cell Ranger jobs: ${CR_JOBS[*]})"
     fi
 else
-    eval "$PP_CMD"
+    bash "${PREPROCESSING_DIR}/run_preprocessing.sh" \
+        --cellranger-dir "${CR_OUTDIR}" \
+        --container "${CONTAINER}" \
+        --cellbender-container "${CELLBENDER_CONTAINER}" \
+        --output-dir "${PROCESSED_DIR}" \
+        --mode local
 fi
 
 echo ""
