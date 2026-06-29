@@ -19,13 +19,22 @@
 set -euo pipefail
 shopt -s nullglob
 
-SCRIPT_DIR=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
+# When submitted via `sbatch reproduce.sh`, SLURM copies the script to a spool
+# directory, so BASH_SOURCE[0] points there rather than the repo.
+# SLURM_SUBMIT_DIR is always the directory where sbatch was called, so use it
+# when running inside a SLURM job (and run sbatch from the repo root).
+if [[ -n "${SLURM_SUBMIT_DIR:-}" ]]; then
+    SCRIPT_DIR=$(realpath "${SLURM_SUBMIT_DIR}")
+else
+    SCRIPT_DIR=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
+fi
 PREPROCESSING_DIR="${SCRIPT_DIR}/preprocessing"
 
 # Verify the preprocessing script is where we expect it
 if [[ ! -f "${PREPROCESSING_DIR}/run_preprocessing.sh" ]]; then
     echo "Error: cannot find preprocessing/run_preprocessing.sh relative to this script."
     echo "       Script dir resolved to: ${SCRIPT_DIR}"
+    echo "       Run sbatch from the repo root directory."
     exit 1
 fi
 
