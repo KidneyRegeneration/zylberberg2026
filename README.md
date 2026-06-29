@@ -2,16 +2,16 @@
 
 Code to reproduce the single-cell RNA-seq data processing in Zylberberg et al. (2026). Raw sequencing data are deposited on GEO under accession **GSE\_\_\_\_\_\_** (pending).
 
-The pipeline runs in four sequential stages:
+The pipeline runs in three sequential stages:
 
 ```
-FASTQ → Cell Ranger → CellBender → Preprocessing → DevKidCC
-                                 └─ Integration ──┘
+FASTQ → Cell Ranger → CellBender → Preprocessing
+                                 └─ Integration
 ```
 
 ## Datasets
 
-14 samples across two timepoints (D7\_5 and D7\_11), each with biological replicates:
+14 samples across two timepoints (D7\_5 and D7\_11):
 
 | Timepoint | Samples |
 |-----------|---------|
@@ -171,25 +171,6 @@ output/
     ├── D7_11_integrated.h5ad
     └── D7_11_qc/
 ```
-
----
-
-## Step 5 — DevKidCC cell type annotation
-
-[DevKidCC](https://github.com/KidneyRegeneration/DevKidCC) classifies cells into kidney lineage subtypes using a Seurat-based reference. Run on the integrated h5ad files from Step 4:
-
-```bash
-# Single file
-Rscript run_dkcc.R \
-    --input output/integration/D7_5_integrated.h5ad \
-    --output output/integration/D7_5_integrated_DKCC.h5ad \
-    --format h5ad
-
-# Batch (all h5ad files in a folder)
-bash run_dkcc_batch.sh -i output/integration/ -o h5ad
-```
-
-DevKidCC requires a separate R environment with Seurat, SeuratDisk, and DevKidCC installed. See `environment.yml` for the full dependency list.
 
 ---
 

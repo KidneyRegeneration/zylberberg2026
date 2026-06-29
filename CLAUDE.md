@@ -4,14 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-scRNA-seq analysis pipeline for kidney regeneration research. Processes 10x Genomics single-cell data through a four-stage pipeline:
+scRNA-seq analysis pipeline for kidney regeneration research. Processes 10x Genomics single-cell data through a three-stage pipeline:
 
 1. **Cell Ranger** (`cellranger/`) — raw FASTQ → gene count matrices (SLURM array job, 14 samples)
 2. **CellBender** (`preprocessing/run_cellbender.sh`) — ambient RNA removal (GPU, Singularity container)
 3. **Preprocessing** (`preprocessing/preprocessing.py`) — QC, normalization, doublet removal, clustering
-4. **DevKidCC** (`run_dkcc.R`) — kidney cell type classification on Seurat objects
 
-Data flows: FASTQ → CellRanger multi outputs → CellBender h5 → preprocessed h5ad → DKCC-annotated h5ad
+Data flows: FASTQ → CellRanger multi outputs → CellBender h5 → preprocessed h5ad → integrated h5ad
 
 ## Environment Setup
 
@@ -31,14 +30,8 @@ The Docker image (`ghcr.io/kidneyregeneration/zylberberg2026`) uses pip + `requi
 # Submit CellRanger array job (14 samples via SLURM)
 sbatch cellranger/submit_cellranger.sh
 
-# Run preprocessing (orchestrates CellBender + preprocessing.py per sample)
-bash preprocessing/run_preprocessing.sh
-
-# DevKidCC on a single file
-Rscript run_dkcc.R --input sample.h5ad --output sample_dkcc.h5ad --format h5ad
-
-# DevKidCC batch (recurses over folders)
-bash run_dkcc_batch.sh -i /path/to/folder -o h5ad
+# Run preprocessing (orchestrates CellBender + preprocessing.py + integration per sample)
+bash preprocessing/run_preprocessing.sh --cellranger-dir <dir> --container <image> --output-dir <dir>
 ```
 
 The CellBender container is pulled via Singularity: `docker://us.gcr.io/broad-dsde-methods/cellbender:0.3.0`. SLURM jobs bind-mount `/group/kidn3`.
