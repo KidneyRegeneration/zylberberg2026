@@ -32,6 +32,8 @@ import numpy as np
 import scanpy as sc
 import seaborn as sns
 
+from colour_map import apply_colormap
+
 # ─── Leiden cluster → cell type ──────────────────────────────────────────────
 # Established by manual inspection of marker gene expression per cluster in the
 # reference dataset. Clusters 1, 4, and 8 are all NPC2 based on shared marker
@@ -75,7 +77,7 @@ VIOLIN_GENES = {
     "NPC":                   ["SIX1", "ITGA8", "SIX2", "CITED1"],
     "Committed Progenitors": ["WT1", "LYPD1", "DLL1"],
     "RV/CSB":                ["PAX2", "EPCAM", "LHX1"],
-    "EDT":                   ["HNF1B", "POU3F3", "TFAP2A", "FGF8"],
+    "ED":                   ["HNF1B", "POU3F3", "TFAP2A", "FGF8"],
     "Stroma":                ["PDGFRA", "PDGFRB", "TWIST1"],
     "Off-target":            ["SOX2", "PAX3"],
     "Endo":                  ["KDR"],
@@ -156,6 +158,8 @@ def assign_chir(adata):
 def plot_umaps(adata, out_dir):
     sc.settings.set_figure_params(dpi=150, facecolor="white", frameon=False)
     use_raw = _use_raw(adata)
+
+    apply_colormap(adata, "cell_type")
 
     for color, title, fname in [
         ("leiden",    "Leiden clusters",  "umap_leiden.png"),

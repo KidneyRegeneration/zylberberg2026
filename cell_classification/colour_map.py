@@ -1,0 +1,47 @@
+# Cell type colour definitions matching the reference analysis.
+# Source: Zylberberg2025_H_HC/scripts/paper_plotting_scripts/colour_map.py
+
+import matplotlib.colors as mcolors
+
+CELL_TYPE_COLOURS = {
+    # D7+5 and D7+11 shared / overlapping
+    "NPC":         (0.784, 0.012, 0.114),  # D7+11 undifferentiated NPC; same hue as NPC1
+    "NPC1":        (0.784, 0.012, 0.114),
+    "NPC2":        (1, 0.502, 0),
+    "RV/CSB":      (0.502, 0.827, 1),
+    "PTA":         (0.376, 0.082, 0.604),
+    "EN":          (0.502, 0.749, 0.502),
+    "ED":          (0.502, 0.749, 0.502),
+    "Endo":        (0, 1, 0.502),
+    "EPod":        (1, 0.004, 1),
+    "EPT":         (0.502, 0.827, 1),
+    "EDT":         (1, 0.502, 0),
+    "DT":          (0.376, 0.082, 0.604),
+    "Stroma":      (0.984, 0.51, 0.8),
+    "NC":          (0, 1, 1),
+    "Unassigned1": (1, 1, 0),
+    "Unassigned2": (0, 0, 1),
+    "Distal RV":   (0, 0, 1),
+    "LOH":         "tab:blue",
+}
+
+
+def get_hex(cell_type: str, fallback: str = "#d3d3d3") -> str:
+    """Return the hex colour for a cell type, or fallback if not in the map."""
+    raw = CELL_TYPE_COLOURS.get(cell_type)
+    if raw is None:
+        return fallback
+    try:
+        return mcolors.to_hex(raw)
+    except (ValueError, TypeError):
+        return fallback
+
+
+def apply_colormap(adata, obs_key: str) -> None:
+    """
+    Set adata.uns['{obs_key}_colors'] from CELL_TYPE_COLOURS.
+    Unknown categories fall back to light grey.
+    Must be called after obs[obs_key] has been set as a Categorical.
+    """
+    cats = list(adata.obs[obs_key].cat.categories)
+    adata.uns[f"{obs_key}_colors"] = [get_hex(c) for c in cats]
