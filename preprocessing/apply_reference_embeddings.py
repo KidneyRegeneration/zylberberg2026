@@ -161,33 +161,28 @@ def main():
     print(f"Matched {n_matched:,} / {n_total:,} barcodes ({pct:.1f}%)")
 
     if n_matched == 0:
-        print("WARNING: no barcodes matched — writing output unchanged", file=sys.stderr)
-        adata.write_h5ad(args.output, compression="gzip")
-        return
-
-    umap   = umap_before.copy()
-    leiden = adata.obs["leiden"].copy() if "leiden" in adata.obs \
-        else pd.Series([""] * n_total, index=adata.obs_names, dtype=str)
-
-    match_idx  = np.where(match_mask.values)[0]
-    match_keys = query_keys.iloc[match_idx].values
-
-    umap[match_idx, :]     = ref_lookup.loc[match_keys, ["umap_1", "umap_2"]].values
-    leiden.iloc[match_idx] = ref_lookup.loc[match_keys, "leiden"].astype(str).values
+        print("ERROR: no barcodes matched — output not written", file=sys.stderr)
+        sys.exit(1)
 
     unmatched = n_total - n_matched
     if unmatched:
-        print(f"  {unmatched:,} unmatched barcodes retain existing embeddings")
+        print(f"  Dropping {unmatched:,} unmatched cells")
 
-    adata.obsm["X_umap"] = umap
-    adata.obs["leiden"]  = leiden.values
+    # Subset to matched cells only
+    match_idx  = np.where(match_mask.values)[0]
+    match_keys = query_keys.iloc[match_idx].values
+    adata = adata[match_mask.values].copy()
 
-    print(f"Writing {args.output}")
+    # Overwrite embeddings with reference values
+    adata.obsm["X_umap"] = ref_lookup.loc[match_keys, ["umap_1", "umap_2"]].values
+    adata.obs["leiden"]  = ref_lookup.loc[match_keys, "leiden"].astype(str).values
+
+    print(f"Writing {len(adata):,} cells → {args.output}")
     adata.write_h5ad(args.output, compression="gzip")
 
     plot_comparison(
-        umap_before, leiden_before,
-        umap, leiden.astype(str).values,
+        umap_before[match_idx], leiden_before[match_idx],
+        adata.obsm["X_umap"], adata.obs["leiden"].astype(str).values,
         plot_path, timepoint,
     )
 
