@@ -315,7 +315,7 @@ CLASSIFY_OUTDIR="${PROCESSED_DIR}/cell_classification"
 D7_5_H5AD="${CLASSIFY_OUTDIR}/D7_5/D7_5_classified.h5ad"
 D7_11_H5AD="${CLASSIFY_OUTDIR}/D7_11/D7_11_classified.h5ad"
 FIGURES_OUTDIR="${OUTPUT_DIR}/figures"
-UMAP_SENTINEL="${FIGURES_OUTDIR}/umaps/D7_5_umap_by_sample.pdf"
+UMAP_SENTINEL="${FIGURES_OUTDIR}/umaps/D7_5_umap_by_sample.png"
 
 if [ "$FORCE" = "false" ] && [ -f "$UMAP_SENTINEL" ]; then
     echo "  UMAP figures exist, skipping (use --force to regenerate)"
