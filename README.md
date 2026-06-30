@@ -198,12 +198,13 @@ output/
         ├── umap_cell_type.png
         ├── umap_chir.png
         ├── umap_marker_genes.png
-        ├── umap_distal_subclusters.png
+        ├── umap_cell_type_distal.png
+        ├── umap_distal_cells.png
         ├── D7_11_violin.cell_type.svg
         └── D7_11_violin.cell_type_distal.svg
 ```
 
-The `_reference_embeddings.h5ad` files contain the UMAP coordinates and Leiden cluster labels transferred from the reference dataset. When these files are present the apply-embeddings stage is skipped on subsequent runs (unless `--force` is passed). The `_classified.h5ad` files add `cell_type`, `chir`, and (for D7+11) `cell_type_distal` and `distal_leiden` columns.
+The `_reference_embeddings.h5ad` files contain the UMAP coordinates and Leiden cluster labels transferred from the reference dataset. When these files are present the apply-embeddings stage is skipped on subsequent runs (unless `--force` is passed). The `_classified.h5ad` files add `cell_type` and `chir` columns; D7+11 additionally gains `cell_type_distal` (Cluster 1–6 for DT/LOH cells, cell_type value for all others), assigned by barcode matching against `preprocessing/reference_embeddings/D7_11_distal_labels.csv`.
 
 ---
 

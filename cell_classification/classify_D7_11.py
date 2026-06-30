@@ -2,20 +2,23 @@
 """
 Cell classification for the D7+11 integrated dataset.
 
-Three-pass classification:
+Two-pass classification:
   1. Main: Leiden clusters (0–12) → broad cell types
   2. LOH: DT+EDT cells are re-clustered (Leiden 0.55); the cluster with the
      highest mean LOH gene score is re-assigned to "LOH" in cell_type.
-  3. Distal subcluster: remaining DT cells are re-clustered at resolution 0.5
-     and labelled by numbered subcluster (1, 2, … N) in cell_type_distal.
+
+Distal subtype (cell_type_distal):
+  Assigned directly from a pre-computed barcode → cluster label CSV extracted
+  from the reference h5ad (D7+11_withLOH.h5ad), bypassing leiden re-clustering
+  which produces different community counts when run on a different X_scanorama.
+  DT+LOH cells with no match in the reference CSV keep their cell_type value.
 
 Outputs:
-  - UMAP plots coloured by Leiden cluster, cell type, CHIR condition
-  - Multi-panel UMAP of individual marker genes
+  - UMAP plots: Leiden cluster, cell type, CHIR, marker genes
+  - UMAP QC plots: cell_type_distal on full dataset and DT+LOH subset
   - Stacked violin of marker genes grouped by cell type
-  - Stacked violin of distal marker genes grouped by numbered subcluster
-  - D7_11_classified.h5ad with cell_type, cell_type_distal, distal_leiden,
-    and chir columns
+  - Stacked violin of distal marker genes grouped by distal cluster
+  - D7_11_classified.h5ad with cell_type, cell_type_distal, and chir columns
 
 WARNING: Leiden cluster labels MUST come from the reference dataset.
 Run apply_reference_embeddings.py before this script.
@@ -23,7 +26,8 @@ Run apply_reference_embeddings.py before this script.
 Usage:
     python classify_D7_11.py \\
         --input  path/to/D7_11_integrated_reference_embeddings.h5ad \\
-        --output-dir cell_classification/D7_11/
+        --output-dir cell_classification/D7_11/ \\
+        --distal-labels preprocessing/reference_embeddings/D7_11_distal_labels.csv
 """
 
 import argparse
@@ -42,9 +46,6 @@ import seaborn as sns
 from colour_map import apply_colormap
 
 # ─── Leiden cluster → cell type ──────────────────────────────────────────────
-# Extracted from D7+11_withLOH.h5ad at Leiden resolution 0.55 (13 clusters).
-# Clusters 2, 6, 8 → Stroma. LOH cells within the DT cluster are identified
-# by gene scoring in the LOH sub-classification step below.
 LEIDEN_TO_CELL_TYPE = {
     "0":  "NPC",
     "1":  "EPod",
@@ -67,7 +68,7 @@ CELL_TYPE_ORDER = [
     "Unassigned1", "Unassigned2",
 ]
 
-# LOH identification markers (used for gene scoring, not hardcoded cluster numbers)
+# LOH identification markers (gene scoring, not hardcoded cluster numbers)
 LOH_MARKERS = ["SLC12A1", "PAPPA2", "IRX1", "SIM2", "CLDN10"]
 
 MARKER_GENES = [
@@ -102,23 +103,20 @@ VIOLIN_GENES = {
     "Endo":          ["KDR"],
 }
 
-# Leiden sub-cluster → named distal cluster (from CLASSIFY_CELLS_D7+11_Distal_Subcluster.ipynb)
-# Resolution 1.0 on DT+LOH cells produces 10 subclusters (0-9); several map to the same
-# named cluster (e.g. clusters 0, 4, 6, 7, 9 all merge into "Cluster 4").
-DISTAL_MAPPING = {
-    "0": "Cluster 4",
-    "1": "Cluster 1",
-    "2": "Cluster 5",
-    "3": "Cluster 3",
-    "4": "Cluster 4",
-    "5": "Cluster 6",
-    "6": "Cluster 4",
-    "7": "Cluster 4",
-    "8": "Cluster 2",
-    "9": "Cluster 4",
-}
+DISTAL_CLUSTER_ORDER = ["Cluster 1", "Cluster 2", "Cluster 3",
+                         "Cluster 4", "Cluster 5", "Cluster 6"]
 
-DISTAL_CLUSTER_ORDER = ["Cluster 1", "Cluster 2", "Cluster 3", "Cluster 4", "Cluster 5", "Cluster 6"]
+# Translation from the named types in D7_11_distal_labels.csv
+# (as extracted from the reference h5ad) to the Cluster N display labels.
+NAMED_TO_CLUSTER = {
+    "DT":               "Cluster 4",
+    "LOH":              "Cluster 1",
+    "LOH/Macula Densa": "Cluster 1",
+    "Late DT":          "Cluster 5",
+    "TAL/DCT":          "Cluster 3",
+    "CNT":              "Cluster 6",
+    "TAL":              "Cluster 2",
+}
 
 DISTAL_VIOLIN_GENES = {
     "LOH":     ["SLC12A1", "CLDN10", "IRX1", "PAPPA2"],
@@ -137,8 +135,13 @@ def arg_parse():
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("-i", "--input",      required=True)
-    parser.add_argument("-o", "--output-dir", required=True)
+    parser.add_argument("-i", "--input",         required=True,
+                        help="D7_11_integrated_reference_embeddings.h5ad")
+    parser.add_argument("-o", "--output-dir",    required=True,
+                        help="Directory for all output files")
+    parser.add_argument("-d", "--distal-labels", required=False, default=None,
+                        help="CSV with barcode, sample, cell_type_distal for DT+LOH cells "
+                             "(from extract_reference_embeddings.py)")
     return parser.parse_args()
 
 
@@ -185,19 +188,15 @@ def classify_loh(adata):
     Identify LOH cells within DT+EDT via gene scoring.
 
     Subsets DT and EDT cells, re-clusters at Leiden resolution 0.55, then
-    scores each sub-cluster for LOH marker expression (SLC12A1, PAPPA2, IRX1,
-    SIM2, CLDN10).  The sub-cluster with the highest positive mean score is
-    re-assigned to 'LOH' in adata.obs['cell_type'].  All other cells keep their
-    existing cell_type.
-
-    Returns the DT+EDT subobject (for optional downstream plotting).
+    scores each sub-cluster for LOH marker expression.  The sub-cluster with
+    the highest positive mean score is re-assigned to 'LOH' in cell_type.
     """
     loh_mask = adata.obs["cell_type"].isin(["DT", "EDT"])
     n_sub = loh_mask.sum()
 
     if n_sub < 20:
         warnings.warn(f"Only {n_sub} DT+EDT cells found — skipping LOH classification")
-        return None
+        return
 
     print(f"  LOH subclustering on {n_sub:,} DT+EDT cells…")
     adata_loh = adata[loh_mask].copy()
@@ -210,7 +209,7 @@ def classify_loh(adata):
     avail = _available_genes(LOH_MARKERS, adata_loh.var_names, "LOH scoring")
     if not avail:
         warnings.warn("No LOH marker genes available — skipping LOH classification")
-        return adata_loh
+        return
 
     sc.tl.score_genes(adata_loh, avail, score_name="loh_score")
     cluster_scores = adata_loh.obs.groupby("leiden")["loh_score"].mean()
@@ -223,19 +222,15 @@ def classify_loh(adata):
             f"Top LOH-scoring cluster has non-positive score ({max_score:.3f}) — "
             "skipping LOH assignment"
         )
-        return adata_loh
+        return
 
     loh_idx = adata_loh.obs.index[adata_loh.obs["leiden"] == loh_cluster]
-    n_loh = len(loh_idx)
-    print(f"  Assigning {n_loh:,} cells → LOH")
+    print(f"  Assigning {len(loh_idx):,} cells → LOH")
 
-    # Add LOH to categories then transfer
     if "LOH" not in adata.obs["cell_type"].cat.categories:
         adata.obs["cell_type"] = adata.obs["cell_type"].cat.add_categories(["LOH"])
     adata.obs.loc[loh_idx, "cell_type"] = "LOH"
     adata.obs["cell_type"] = adata.obs["cell_type"].cat.remove_unused_categories()
-
-    return adata_loh
 
 
 def assign_chir(adata):
@@ -246,51 +241,85 @@ def assign_chir(adata):
     adata.obs["chir"] = pd.Categorical(chir_values, categories=["H", "HC", "unknown"])
 
 
-def subcluster_distal(adata):
+def apply_distal_labels(adata, distal_labels_csv):
     """
-    Re-cluster DT+LOH cells at Leiden resolution 1.0, then apply DISTAL_MAPPING
-    to assign named distal clusters ("Cluster 1"–"Cluster 6").
+    Assign cell_type_distal by matching barcodes against a reference CSV.
 
-    Adds:
-      - distal_leiden: named cluster for DT/LOH cells, "" elsewhere
-      - cell_type_distal: copy of cell_type, DT/LOH entries replaced by distal_leiden
+    The CSV is produced by extract_reference_embeddings.py from the reference
+    h5ad (D7+11_withLOH.h5ad) which already has the correct distal subtype
+    labels. Direct barcode transfer avoids re-running Leiden on a different
+    X_scanorama embedding (which produces a different number of communities).
 
-    Returns the DT+LOH subobject (for downstream plotting).
+    cell_type_distal is set to:
+      - The reference distal cluster label for matched DT/LOH cells
+      - The cell_type value for unmatched DT/LOH cells (fallback)
+      - The cell_type value for all other cells
     """
-    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
-    n_sub = distal_mask.sum()
-
-    adata.obs["distal_leiden"] = ""
+    # Initialise as copy of cell_type
     adata.obs["cell_type_distal"] = adata.obs["cell_type"].astype(str)
 
-    if n_sub < 20:
-        warnings.warn(f"Only {n_sub} DT+LOH cells — skipping distal subclustering")
-        return None
-
-    print(f"  Distal subclustering {n_sub:,} DT+LOH cells…")
-    adata_d = adata[distal_mask].copy()
-
-    use_rep = "X_scanorama" if "X_scanorama" in adata_d.obsm else "X_pca"
-    sc.pp.neighbors(adata_d, use_rep=use_rep)
-    sc.tl.leiden(adata_d, resolution=1.0)
-    sc.tl.umap(adata_d)
-
-    raw_labels = adata_d.obs["leiden"].astype(str)
-    unmapped = set(raw_labels.unique()) - set(DISTAL_MAPPING.keys())
-    if unmapped:
+    if distal_labels_csv is None:
         warnings.warn(
-            f"Distal leiden clusters not in DISTAL_MAPPING: {sorted(unmapped)}. "
-            "These will be labelled 'Unassigned'."
+            "No --distal-labels CSV provided. "
+            "cell_type_distal will equal cell_type for all DT/LOH cells."
         )
-    adata_d.obs["distal_leiden"] = raw_labels.map(DISTAL_MAPPING).fillna("Unassigned").astype(str)
+        adata.obs["cell_type_distal"] = pd.Categorical(adata.obs["cell_type_distal"])
+        return
 
-    counts = adata_d.obs["distal_leiden"].value_counts().sort_index()
-    print(f"  Distal subclusters: {counts.to_dict()}")
+    csv_path = Path(distal_labels_csv)
+    if not csv_path.exists():
+        warnings.warn(
+            f"Distal labels CSV not found: {csv_path}. "
+            "cell_type_distal will equal cell_type for all DT/LOH cells. "
+            "Run extract_reference_embeddings.py to generate it."
+        )
+        adata.obs["cell_type_distal"] = pd.Categorical(adata.obs["cell_type_distal"])
+        return
 
-    adata.obs.loc[distal_mask, "distal_leiden"] = adata_d.obs["distal_leiden"].values
-    adata.obs.loc[distal_mask, "cell_type_distal"] = adata_d.obs["distal_leiden"].values
+    print(f"  Loading distal labels: {csv_path}")
+    ref = pd.read_csv(csv_path)
 
-    return adata_d
+    # Translate named types (from the reference h5ad) → "Cluster N" labels
+    n_unknown = (~ref["cell_type_distal"].isin(NAMED_TO_CLUSTER)).sum()
+    if n_unknown:
+        unrecognised = ref.loc[~ref["cell_type_distal"].isin(NAMED_TO_CLUSTER),
+                               "cell_type_distal"].unique().tolist()
+        warnings.warn(
+            f"Distal label CSV contains {n_unknown} rows with unrecognised "
+            f"named types (not in NAMED_TO_CLUSTER): {unrecognised}. "
+            "These cells will retain their cell_type value."
+        )
+    ref["cell_type_distal"] = ref["cell_type_distal"].map(NAMED_TO_CLUSTER)
+
+    # Build composite key (same format as apply_reference_embeddings.py)
+    ref = ref.dropna(subset=["cell_type_distal"])
+    ref["_key"] = ref["barcode"] + "_" + ref["sample"].astype(str)
+    ref_lookup = ref.set_index("_key")["cell_type_distal"].to_dict()
+
+    # Match DT+LOH cells only
+    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
+    adata_sub = adata[distal_mask]
+
+    bc16 = (
+        pd.Series(adata_sub.obs_names, index=adata_sub.obs_names)
+        .str.split("-").str[0].str[:16]
+    )
+    query_keys = bc16 + "-1_" + adata_sub.obs["sample"].astype(str)
+    matched = query_keys.map(ref_lookup)
+
+    n_matched = matched.notna().sum()
+    n_total   = len(adata_sub)
+    pct = 100 * n_matched / n_total if n_total else 0.0
+    print(f"  Matched {n_matched:,} / {n_total:,} DT+LOH barcodes ({pct:.1f}%)")
+
+    adata.obs.loc[matched.index[matched.notna()], "cell_type_distal"] = (
+        matched.dropna().values
+    )
+
+    adata.obs["cell_type_distal"] = pd.Categorical(adata.obs["cell_type_distal"])
+
+    print("  Distal cell_type_distal breakdown:")
+    print(adata.obs.loc[distal_mask, "cell_type_distal"].value_counts().to_string())
 
 
 # ─── Plots ────────────────────────────────────────────────────────────────────
@@ -316,14 +345,27 @@ def plot_umaps(adata, out_dir):
         _save_close(out_dir / "umap_marker_genes.png")
 
 
-def plot_distal_umap(adata_d, out_dir):
-    if adata_d is None:
-        return
+def plot_distal_umaps(adata, out_dir):
+    """QC UMAPs for cell_type_distal: full dataset and DT+LOH subset."""
     sc.settings.set_figure_params(dpi=150, facecolor="white", frameon=False)
-    fig, ax = plt.subplots(figsize=(7, 7))
-    sc.pl.umap(adata_d, color="distal_leiden", ax=ax, show=False,
-               title="Distal subclusters (DT)")
-    _save_close(out_dir / "umap_distal_subclusters.png")
+
+    if "cell_type_distal" not in adata.obs.columns:
+        return
+
+    # Full dataset coloured by cell_type_distal
+    fig, ax = plt.subplots(figsize=(8, 7))
+    sc.pl.umap(adata, color="cell_type_distal", ax=ax, show=False,
+               title="Cell type (distal)")
+    _save_close(out_dir / "umap_cell_type_distal.png")
+
+    # DT+LOH subset only (uses reference UMAP coordinates already embedded)
+    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
+    if distal_mask.sum() > 0:
+        adata_sub = adata[distal_mask]
+        fig, ax = plt.subplots(figsize=(7, 7))
+        sc.pl.umap(adata_sub, color="cell_type_distal", ax=ax, show=False,
+                   title="Distal subtypes (DT+LOH cells)")
+        _save_close(out_dir / "umap_distal_cells.png")
 
 
 def _stacked_violin(adata, gene_groups, groupby, categories_order, out_path):
@@ -351,13 +393,21 @@ def plot_stacked_violin(adata, out_dir):
                     out_dir / "D7_11_violin.cell_type.svg")
 
 
-def plot_distal_violin(adata_d, out_dir):
-    if adata_d is None:
+def plot_distal_violin(adata, out_dir):
+    """Stacked violin for DT+LOH cells grouped by cell_type_distal."""
+    if "cell_type_distal" not in adata.obs.columns:
         return
-    present = set(adata_d.obs["distal_leiden"].unique())
+
+    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
+    if distal_mask.sum() == 0:
+        return
+
+    adata_sub = adata[distal_mask].copy()
+    present = set(adata_sub.obs["cell_type_distal"].unique())
     order = [c for c in DISTAL_CLUSTER_ORDER if c in present]
     order += sorted(present - set(DISTAL_CLUSTER_ORDER))
-    _stacked_violin(adata_d, DISTAL_VIOLIN_GENES, "distal_leiden", order,
+
+    _stacked_violin(adata_sub, DISTAL_VIOLIN_GENES, "cell_type_distal", order,
                     out_dir / "D7_11_violin.cell_type_distal.svg")
 
 
@@ -394,22 +444,22 @@ def main():
     print(adata.obs["cell_type"].value_counts().to_string())
 
     print("\n── Step 2: LOH identification ──")
-    adata_loh = classify_loh(adata)
+    classify_loh(adata)
     print("\nCell type breakdown after LOH classification:")
     print(adata.obs["cell_type"].value_counts().to_string())
 
     assign_chir(adata)
 
-    print("\n── Step 3: Distal subclustering ──")
-    adata_distal = subcluster_distal(adata)
+    print("\n── Step 3: Distal subtype assignment ──")
+    apply_distal_labels(adata, args.distal_labels)
 
     print("\nGenerating UMAP plots…")
     plot_umaps(adata, out_dir)
-    plot_distal_umap(adata_distal, out_dir)
+    plot_distal_umaps(adata, out_dir)
 
     print("Generating stacked violin plots…")
     plot_stacked_violin(adata, out_dir)
-    plot_distal_violin(adata_distal, out_dir)
+    plot_distal_violin(adata, out_dir)
 
     out_h5ad = out_dir / "D7_11_classified.h5ad"
     print(f"\nWriting {len(adata):,} cells → {out_h5ad}")

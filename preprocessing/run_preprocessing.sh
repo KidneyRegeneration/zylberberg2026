@@ -354,13 +354,27 @@ for timepoint in "D7_5" "D7_11"; do
     mkdir -p "$classify_outdir"
     echo "  $timepoint → $classified_h5ad"
 
+    # D7_11 gets an extra --distal-labels argument pointing to the pre-computed
+    # barcode → cell_type_distal CSV extracted from the reference h5ad.
+    distal_arg=""
+    if [ "$timepoint" = "D7_11" ]; then
+        distal_csv="${SCRIPT_DIR}/reference_embeddings/D7_11_distal_labels.csv"
+        if [ -f "$distal_csv" ]; then
+            distal_arg="-d ${distal_csv}"
+        else
+            echo "  WARNING: D7_11 distal labels CSV not found at ${distal_csv}"
+            echo "           Run extract_reference_embeddings.py to generate it."
+            echo "           Proceeding without distal label transfer."
+        fi
+    fi
+
     if [ "$MODE" = "slurm" ]; then
         dep_flag=""
         case "$timepoint" in
             D7_5)  [[ -n "$EMBED_JOB_D7_5"  ]] && dep_flag="--dependency=afterok:${EMBED_JOB_D7_5}"  ;;
             D7_11) [[ -n "$EMBED_JOB_D7_11" ]] && dep_flag="--dependency=afterok:${EMBED_JOB_D7_11}" ;;
         esac
-        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${classify_script} -i ${embed_output} -o ${classify_outdir}"
+        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${classify_script} -i ${embed_output} -o ${classify_outdir} ${distal_arg}"
         job_id=$(sbatch --parsable $dep_flag \
             --job-name="classify_${timepoint}" \
             --partition=prod_short,prod_med,prod_long \
@@ -371,7 +385,8 @@ for timepoint in "D7_5" "D7_11"; do
         singularity exec -B "$BINDS" "$CONTAINER" \
             python "${classify_script}" \
             -i "$embed_output" \
-            -o "$classify_outdir"
+            -o "$classify_outdir" \
+            ${distal_arg}
     fi
 done
 
