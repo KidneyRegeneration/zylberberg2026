@@ -1,0 +1,15 @@
+# Setup-only scripts not part of the reproducible pipeline
+extract_reference_embeddings.py
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# SLURM job logs
+slurm-*.out
+*.tar.gz
+posterior.h5
+
+# Editors
+.DS_Store

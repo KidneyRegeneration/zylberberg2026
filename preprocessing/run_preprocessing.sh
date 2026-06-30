@@ -186,6 +186,10 @@ echo "=== Stage 3: Integration ==="
 int_outdir="${OUTPUT_DIR}/integration"
 mkdir -p "$int_outdir"
 
+# Track integration job IDs per timepoint so Stage 4 can depend on them
+INT_JOB_D7_5=""
+INT_JOB_D7_11=""
+
 for timepoint in "D7_5" "D7_11"; do
     h5ads=()
     dep_jobs=()
@@ -218,9 +222,14 @@ for timepoint in "D7_5" "D7_11"; do
         WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${SCRIPT_DIR}/integration.py -i ${H5AD_LIST} -o ${int_output} -q ${int_qc} -t ${timepoint}"
         job_id=$(sbatch --parsable $dep_flag \
             --job-name="int_${timepoint}" \
+            --partition=prod_short,prod_med,prod_long \
             --cpus-per-task=8 --mem=64G --time=02:00:00 \
             --wrap "$WRAP_CMD")
         echo "    Submitted integration job $job_id"
+        case "$timepoint" in
+            D7_5)  INT_JOB_D7_5="$job_id"  ;;
+            D7_11) INT_JOB_D7_11="$job_id" ;;
+        esac
     else
         singularity exec -B "$BINDS" "$CONTAINER" \
             python "${SCRIPT_DIR}/integration.py" \
@@ -228,6 +237,46 @@ for timepoint in "D7_5" "D7_11"; do
             -o "$int_output" \
             -q "$int_qc" \
             -t "$timepoint"
+    fi
+done
+echo ""
+
+# ─── Stage 4: Apply reference embeddings ─────────────────────────────────────
+# Optionally transfers UMAP coordinates and Leiden labels from the reference
+# dataset CSVs (committed at preprocessing/reference_embeddings/) to the
+# freshly-integrated objects.  Skipped silently if no CSV is present.
+
+echo "=== Stage 4: Apply reference embeddings ==="
+
+EMBED_DIR="${SCRIPT_DIR}/reference_embeddings"
+
+for timepoint in "D7_5" "D7_11"; do
+    csv="${EMBED_DIR}/${timepoint}_embeddings.csv"
+    if [ ! -f "$csv" ]; then
+        echo "  No reference CSV for $timepoint — skipping"
+        continue
+    fi
+
+    int_output="${int_outdir}/${timepoint}_integrated.h5ad"
+    echo "  $timepoint → $int_output"
+
+    if [ "$MODE" = "slurm" ]; then
+        dep_flag=""
+        case "$timepoint" in
+            D7_5)  [[ -n "$INT_JOB_D7_5"  ]] && dep_flag="--dependency=afterok:${INT_JOB_D7_5}"  ;;
+            D7_11) [[ -n "$INT_JOB_D7_11" ]] && dep_flag="--dependency=afterok:${INT_JOB_D7_11}" ;;
+        esac
+        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${SCRIPT_DIR}/apply_reference_embeddings.py -i ${int_output} -c ${csv} -o ${int_output}"
+        job_id=$(sbatch --parsable $dep_flag \
+            --job-name="embed_${timepoint}" \
+            --partition=prod_short,prod_med,prod_long \
+            --cpus-per-task=4 --mem=32G --time=00:30:00 \
+            --wrap "$WRAP_CMD")
+        echo "    Submitted embedding job $job_id"
+    else
+        singularity exec -B "$BINDS" "$CONTAINER" \
+            python "${SCRIPT_DIR}/apply_reference_embeddings.py" \
+            -i "$int_output" -c "$csv" -o "$int_output"
     fi
 done
 
