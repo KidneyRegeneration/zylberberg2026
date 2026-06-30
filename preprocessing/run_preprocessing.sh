@@ -9,6 +9,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 MODE="slurm"
 START_FROM="cellbender"
+FORCE=false
 CELLRANGER_DIR=""
 CONTAINER=""
 CELLBENDER_CONTAINER="docker://us.gcr.io/broad-dsde-methods/cellbender:0.3.0"
@@ -32,6 +33,9 @@ Options:
                                                     filtered.h5 files, skip CellBender
                                      integration  - scan output-dir for existing preprocessed
                                                     h5ad files, skip CellBender + preprocessing
+  -F, --force                      Re-run a stage even when its output files already exist.
+                                   Without this flag each stage is skipped if its output
+                                   is already present.
   -h, --help                       Show this help
 EOF
     exit 0
@@ -45,6 +49,7 @@ while [[ $# -gt 0 ]]; do
         -o|--output-dir)           OUTPUT_DIR="$2";            shift 2 ;;
         -m|--mode)                 MODE="$2";                  shift 2 ;;
         -s|--start-from)           START_FROM="$2";            shift 2 ;;
+        -F|--force)                FORCE=true;                 shift   ;;
         -h|--help) usage ;;
         *) echo "Unknown argument: $1"; usage ;;
     esac
@@ -69,6 +74,7 @@ BINDS="${OUTPUT_DIR},${SCRIPT_DIR}"
 
 echo "Mode:                 $MODE"
 echo "Start from:           $START_FROM"
+echo "Force overwrite:      $FORCE"
 [[ -n "$CELLRANGER_DIR" ]] && echo "CellRanger dir:       $CELLRANGER_DIR"
 echo "Output dir:           $OUTPUT_DIR"
 echo "Container:            $CONTAINER"
@@ -124,6 +130,12 @@ if [ "$START_FROM" = "cellbender" ]; then
             continue
         fi
 
+        cb_filtered="${cb_outdir}/${sample}_cellbender_filtered.h5"
+        if [ "$FORCE" = "false" ] && [ -f "$cb_filtered" ]; then
+            echo "  $sample — CellBender output exists, skipping"
+            continue
+        fi
+
         echo "  $sample → $cb_output"
         if [ "$MODE" = "slurm" ]; then
             job_id=$(sbatch --parsable "${SCRIPT_DIR}/run_cellbender.sh" \
@@ -152,6 +164,11 @@ if [[ "$START_FROM" = "cellbender" || "$START_FROM" = "preprocessing" ]]; then
         cb_filtered="${OUTPUT_DIR}/${sample}/cellbender/${sample}_cellbender_filtered.h5"
         pp_outdir="${OUTPUT_DIR}/${sample}/preprocessing"
         mkdir -p "$pp_outdir"
+
+        if [ "$FORCE" = "false" ] && [ -f "${pp_outdir}/${sample}.h5ad" ]; then
+            echo "  $sample — preprocessed h5ad exists, skipping"
+            continue
+        fi
 
         echo "  $sample → $pp_outdir"
         if [ "$MODE" = "slurm" ]; then
@@ -186,9 +203,12 @@ echo "=== Stage 3: Integration ==="
 int_outdir="${OUTPUT_DIR}/integration"
 mkdir -p "$int_outdir"
 
-# Track integration job IDs per timepoint so Stage 4 can depend on them
+# Track integration job IDs and whether each timepoint actually ran
+# so Stage 4 can set the right SLURM dependency and skip correctly.
 INT_JOB_D7_5=""
 INT_JOB_D7_11=""
+INT_RAN_D7_5=false
+INT_RAN_D7_11=false
 
 for timepoint in "D7_5" "D7_11"; do
     h5ads=()
@@ -210,6 +230,11 @@ for timepoint in "D7_5" "D7_11"; do
     int_output="${int_outdir}/${timepoint}_integrated.h5ad"
     int_qc="${int_outdir}/${timepoint}_qc"
 
+    if [ "$FORCE" = "false" ] && [ -f "$int_output" ]; then
+        echo "  $timepoint — integrated h5ad exists, skipping"
+        continue
+    fi
+
     echo "  $timepoint: integrating ${#h5ads[@]} samples → $int_output"
 
     if [ "$MODE" = "slurm" ]; then
@@ -227,8 +252,8 @@ for timepoint in "D7_5" "D7_11"; do
             --wrap "$WRAP_CMD")
         echo "    Submitted integration job $job_id"
         case "$timepoint" in
-            D7_5)  INT_JOB_D7_5="$job_id"  ;;
-            D7_11) INT_JOB_D7_11="$job_id" ;;
+            D7_5)  INT_JOB_D7_5="$job_id"; INT_RAN_D7_5=true  ;;
+            D7_11) INT_JOB_D7_11="$job_id"; INT_RAN_D7_11=true ;;
         esac
     else
         singularity exec -B "$BINDS" "$CONTAINER" \
@@ -237,6 +262,10 @@ for timepoint in "D7_5" "D7_11"; do
             -o "$int_output" \
             -q "$int_qc" \
             -t "$timepoint"
+        case "$timepoint" in
+            D7_5)  INT_RAN_D7_5=true  ;;
+            D7_11) INT_RAN_D7_11=true ;;
+        esac
     fi
 done
 echo ""
@@ -254,6 +283,17 @@ for timepoint in "D7_5" "D7_11"; do
     csv="${EMBED_DIR}/${timepoint}_embeddings.csv"
     if [ ! -f "$csv" ]; then
         echo "  No reference CSV for $timepoint — skipping"
+        continue
+    fi
+
+    int_ran=false
+    case "$timepoint" in
+        D7_5)  int_ran="$INT_RAN_D7_5"  ;;
+        D7_11) int_ran="$INT_RAN_D7_11" ;;
+    esac
+
+    if [ "$int_ran" = "false" ] && [ "$FORCE" = "false" ]; then
+        echo "  $timepoint — integration was skipped, skipping apply reference embeddings"
         continue
     fi
 

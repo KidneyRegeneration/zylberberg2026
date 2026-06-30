@@ -41,6 +41,7 @@ fi
 # ─── Defaults ────────────────────────────────────────────────────────────────
 
 MODE="slurm"
+FORCE=false
 FASTQ_DIR=""
 OUTPUT_DIR=""
 CONTAINER="docker://ghcr.io/kidneyregeneration/zylberberg2026:main"
@@ -76,6 +77,9 @@ Optional:
   -p, --probeset CSV               Cell Ranger probe set CSV.
                                    (default: $PROBESET)
   -m, --mode MODE                  Execution mode: local or slurm. (default: slurm)
+  -F, --force                      Re-run every stage even if its output files already exist.
+                                   Without this flag each stage is skipped when outputs are
+                                   already present (useful for resuming interrupted runs).
   -h, --help                       Show this help.
 
 Output structure:
@@ -100,6 +104,7 @@ while [[ $# -gt 0 ]]; do
         -r|--ref)                  REF="$2";                   shift 2 ;;
         -p|--probeset)             PROBESET="$2";              shift 2 ;;
         -m|--mode)                 MODE="$2";                  shift 2 ;;
+        -F|--force)                FORCE=true;                 shift   ;;
         -h|--help) usage ;;
         *) echo "Unknown argument: $1"; usage ;;
     esac
@@ -182,8 +187,8 @@ CSV
 
     sample_outdir="${CR_OUTDIR}/${sample}"
 
-    if [ -f "${sample_outdir}/outs/multi/count/raw_feature_bc_matrix.h5" ]; then
-        echo "  $sample — already complete, skipping"
+    if [ "$FORCE" = "false" ] && [ -f "${sample_outdir}/outs/multi/count/raw_feature_bc_matrix.h5" ]; then
+        echo "  $sample — Cell Ranger output exists, skipping"
         continue
     fi
 
@@ -209,7 +214,7 @@ CSV
 done
 echo ""
 
-# ─── Stages 2-4: CellBender → Preprocessing → Integration ───────────────────
+# ─── Stages 2-4: CellBender → Preprocessing → Integration → Apply embeddings ─
 # Orchestrated by preprocessing/run_preprocessing.sh.
 # In SLURM mode this runs as a lightweight launcher job that depends on all
 # Cell Ranger jobs, and itself submits the CellBender/preprocessing/integration
@@ -218,7 +223,11 @@ echo ""
 # Paths are written literally into the submitted script via a heredoc so that
 # SLURM does not need to resolve any variables at job runtime.
 
-echo "=== Stages 2-4: CellBender / Preprocessing / Integration ==="
+echo "=== Stages 2-4: CellBender / Preprocessing / Integration / Apply embeddings ==="
+
+# Propagate --force to run_preprocessing.sh
+FORCE_ARG=""
+[ "$FORCE" = "true" ] && FORCE_ARG="--force"
 
 if [ "$MODE" = "slurm" ]; then
     dep_flag=""
@@ -237,7 +246,8 @@ bash "${PREPROCESSING_DIR}/run_preprocessing.sh" \
     --container "${CONTAINER}" \
     --cellbender-container "${CELLBENDER_CONTAINER}" \
     --output-dir "${PROCESSED_DIR}" \
-    --mode slurm
+    --mode slurm \
+    ${FORCE_ARG}
 LAUNCHER
     )
     echo "  Submitted preprocessing launcher job $job_id"
@@ -250,7 +260,8 @@ else
         --container "${CONTAINER}" \
         --cellbender-container "${CELLBENDER_CONTAINER}" \
         --output-dir "${PROCESSED_DIR}" \
-        --mode local
+        --mode local \
+        ${FORCE_ARG}
 fi
 
 echo ""
