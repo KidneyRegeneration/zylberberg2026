@@ -321,8 +321,8 @@ done
 echo ""
 
 # ─── Stage 5: Cell classification ────────────────────────────────────────────
-# Assigns cell types based on transferred Leiden labels and runs the distal
-# subcluster analysis for D7+11. Depends on Stage 4 (reference embeddings).
+# Assigns cell types from reference barcode CSVs. D7+11 additionally assigns
+# distal subtypes. Depends on Stage 4 (reference embeddings).
 
 echo "=== Stage 5: Cell classification ==="
 
@@ -354,8 +354,18 @@ for timepoint in "D7_5" "D7_11"; do
     mkdir -p "$classify_outdir"
     echo "  $timepoint → $classified_h5ad"
 
-    # D7_11 gets an extra --distal-labels argument pointing to the pre-computed
-    # barcode → cell_type_distal CSV extracted from the reference h5ad.
+    # Cell type labels CSV (required for both timepoints)
+    cell_types_csv="${SCRIPT_DIR}/reference_embeddings/${timepoint}_cell_types.csv"
+    cell_types_arg=""
+    if [ -f "$cell_types_csv" ]; then
+        cell_types_arg="-t ${cell_types_csv}"
+    else
+        echo "  WARNING: cell type CSV not found at ${cell_types_csv}"
+        echo "           Run extract_reference_embeddings.py to generate it."
+        echo "           Proceeding without cell type assignment (all cells Unclassified)."
+    fi
+
+    # D7_11 also gets distal subtype labels
     distal_arg=""
     if [ "$timepoint" = "D7_11" ]; then
         distal_csv="${SCRIPT_DIR}/reference_embeddings/D7_11_distal_labels.csv"
@@ -374,7 +384,7 @@ for timepoint in "D7_5" "D7_11"; do
             D7_5)  [[ -n "$EMBED_JOB_D7_5"  ]] && dep_flag="--dependency=afterok:${EMBED_JOB_D7_5}"  ;;
             D7_11) [[ -n "$EMBED_JOB_D7_11" ]] && dep_flag="--dependency=afterok:${EMBED_JOB_D7_11}" ;;
         esac
-        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${classify_script} -i ${embed_output} -o ${classify_outdir} ${distal_arg}"
+        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${classify_script} -i ${embed_output} -o ${classify_outdir} ${cell_types_arg} ${distal_arg}"
         job_id=$(sbatch --parsable $dep_flag \
             --job-name="classify_${timepoint}" \
             --partition=prod_short,prod_med,prod_long \
@@ -386,6 +396,7 @@ for timepoint in "D7_5" "D7_11"; do
             python "${classify_script}" \
             -i "$embed_output" \
             -o "$classify_outdir" \
+            ${cell_types_arg} \
             ${distal_arg}
     fi
 done
