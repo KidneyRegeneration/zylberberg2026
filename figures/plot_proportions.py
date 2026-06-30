@@ -214,7 +214,7 @@ def main():
                 adata_d11[assigned],
                 obs_key="cell_type_distal",
                 out_path=out_dir / "D7_11_distal_proportions.png",
-                preferred_order=DISTAL_CLUSTER_ORDER,
+                preferred_order=list(reversed(DISTAL_CLUSTER_ORDER)),
             )
 
     print("\nDone.")
