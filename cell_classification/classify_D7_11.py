@@ -102,6 +102,24 @@ VIOLIN_GENES = {
     "Endo":          ["KDR"],
 }
 
+# Leiden sub-cluster → named distal cluster (from CLASSIFY_CELLS_D7+11_Distal_Subcluster.ipynb)
+# Resolution 1.0 on DT+LOH cells produces 10 subclusters (0-9); several map to the same
+# named cluster (e.g. clusters 0, 4, 6, 7, 9 all merge into "Cluster 4").
+DISTAL_MAPPING = {
+    "0": "Cluster 4",
+    "1": "Cluster 1",
+    "2": "Cluster 5",
+    "3": "Cluster 3",
+    "4": "Cluster 4",
+    "5": "Cluster 6",
+    "6": "Cluster 4",
+    "7": "Cluster 4",
+    "8": "Cluster 2",
+    "9": "Cluster 4",
+}
+
+DISTAL_CLUSTER_ORDER = ["Cluster 1", "Cluster 2", "Cluster 3", "Cluster 4", "Cluster 5", "Cluster 6"]
+
 DISTAL_VIOLIN_GENES = {
     "LOH":     ["SLC12A1", "CLDN10", "IRX1", "PAPPA2"],
     "TAL/DCT": ["KCNJ1", "SCNN1A", "TMEM213", "PCDH1", "SLC9A3"],
@@ -230,36 +248,41 @@ def assign_chir(adata):
 
 def subcluster_distal(adata):
     """
-    Re-cluster DT cells (after LOH removal) at Leiden resolution 0.5.
+    Re-cluster DT+LOH cells at Leiden resolution 1.0, then apply DISTAL_MAPPING
+    to assign named distal clusters ("Cluster 1"–"Cluster 6").
 
     Adds:
-      - distal_leiden: numbered subcluster ("1", "2", …) for DT cells, "" elsewhere
-      - cell_type_distal: copy of cell_type, DT entries replaced by distal_leiden
+      - distal_leiden: named cluster for DT/LOH cells, "" elsewhere
+      - cell_type_distal: copy of cell_type, DT/LOH entries replaced by distal_leiden
 
-    Returns the DT subobject (for downstream plotting).
+    Returns the DT+LOH subobject (for downstream plotting).
     """
-    distal_mask = adata.obs["cell_type"] == "DT"
-    n_dt = distal_mask.sum()
+    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
+    n_sub = distal_mask.sum()
 
     adata.obs["distal_leiden"] = ""
     adata.obs["cell_type_distal"] = adata.obs["cell_type"].astype(str)
 
-    if n_dt < 20:
-        warnings.warn(f"Only {n_dt} DT cells after LOH removal — skipping distal subclustering")
+    if n_sub < 20:
+        warnings.warn(f"Only {n_sub} DT+LOH cells — skipping distal subclustering")
         return None
 
-    print(f"  Distal subclustering {n_dt:,} DT cells…")
+    print(f"  Distal subclustering {n_sub:,} DT+LOH cells…")
     adata_d = adata[distal_mask].copy()
 
     use_rep = "X_scanorama" if "X_scanorama" in adata_d.obsm else "X_pca"
     sc.pp.neighbors(adata_d, use_rep=use_rep)
-    sc.tl.leiden(adata_d, resolution=0.5)
+    sc.tl.leiden(adata_d, resolution=1.0)
     sc.tl.umap(adata_d)
 
     raw_labels = adata_d.obs["leiden"].astype(str)
-    unique_sorted = sorted(raw_labels.unique(), key=lambda x: int(x))
-    remap = {old: str(i + 1) for i, old in enumerate(unique_sorted)}
-    adata_d.obs["distal_leiden"] = raw_labels.map(remap).astype(str)
+    unmapped = set(raw_labels.unique()) - set(DISTAL_MAPPING.keys())
+    if unmapped:
+        warnings.warn(
+            f"Distal leiden clusters not in DISTAL_MAPPING: {sorted(unmapped)}. "
+            "These will be labelled 'Unassigned'."
+        )
+    adata_d.obs["distal_leiden"] = raw_labels.map(DISTAL_MAPPING).fillna("Unassigned").astype(str)
 
     counts = adata_d.obs["distal_leiden"].value_counts().sort_index()
     print(f"  Distal subclusters: {counts.to_dict()}")
@@ -331,7 +354,9 @@ def plot_stacked_violin(adata, out_dir):
 def plot_distal_violin(adata_d, out_dir):
     if adata_d is None:
         return
-    order = sorted(adata_d.obs["distal_leiden"].unique(), key=lambda x: int(x))
+    present = set(adata_d.obs["distal_leiden"].unique())
+    order = [c for c in DISTAL_CLUSTER_ORDER if c in present]
+    order += sorted(present - set(DISTAL_CLUSTER_ORDER))
     _stacked_violin(adata_d, DISTAL_VIOLIN_GENES, "distal_leiden", order,
                     out_dir / "D7_11_violin.cell_type_distal.svg")
 
