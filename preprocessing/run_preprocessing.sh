@@ -203,12 +203,9 @@ echo "=== Stage 3: Integration ==="
 int_outdir="${OUTPUT_DIR}/integration"
 mkdir -p "$int_outdir"
 
-# Track integration job IDs and whether each timepoint actually ran
-# so Stage 4 can set the right SLURM dependency and skip correctly.
+# Track integration job IDs per timepoint so Stage 4 can depend on them.
 INT_JOB_D7_5=""
 INT_JOB_D7_11=""
-INT_RAN_D7_5=false
-INT_RAN_D7_11=false
 
 for timepoint in "D7_5" "D7_11"; do
     h5ads=()
@@ -252,8 +249,8 @@ for timepoint in "D7_5" "D7_11"; do
             --wrap "$WRAP_CMD")
         echo "    Submitted integration job $job_id"
         case "$timepoint" in
-            D7_5)  INT_JOB_D7_5="$job_id"; INT_RAN_D7_5=true  ;;
-            D7_11) INT_JOB_D7_11="$job_id"; INT_RAN_D7_11=true ;;
+            D7_5)  INT_JOB_D7_5="$job_id"  ;;
+            D7_11) INT_JOB_D7_11="$job_id" ;;
         esac
     else
         singularity exec -B "$BINDS" "$CONTAINER" \
@@ -262,10 +259,6 @@ for timepoint in "D7_5" "D7_11"; do
             -o "$int_output" \
             -q "$int_qc" \
             -t "$timepoint"
-        case "$timepoint" in
-            D7_5)  INT_RAN_D7_5=true  ;;
-            D7_11) INT_RAN_D7_11=true ;;
-        esac
     fi
 done
 echo ""
@@ -286,19 +279,15 @@ for timepoint in "D7_5" "D7_11"; do
         continue
     fi
 
-    int_ran=false
-    case "$timepoint" in
-        D7_5)  int_ran="$INT_RAN_D7_5"  ;;
-        D7_11) int_ran="$INT_RAN_D7_11" ;;
-    esac
+    int_input="${int_outdir}/${timepoint}_integrated.h5ad"
+    embed_output="${int_outdir}/${timepoint}_integrated_reference_embeddings.h5ad"
 
-    if [ "$int_ran" = "false" ] && [ "$FORCE" = "false" ]; then
-        echo "  $timepoint — integration was skipped, skipping apply reference embeddings"
+    if [ "$FORCE" = "false" ] && [ -f "$embed_output" ]; then
+        echo "  $timepoint — reference embeddings already applied, skipping"
         continue
     fi
 
-    int_output="${int_outdir}/${timepoint}_integrated.h5ad"
-    echo "  $timepoint → $int_output"
+    echo "  $timepoint → $embed_output"
 
     if [ "$MODE" = "slurm" ]; then
         dep_flag=""
@@ -306,7 +295,7 @@ for timepoint in "D7_5" "D7_11"; do
             D7_5)  [[ -n "$INT_JOB_D7_5"  ]] && dep_flag="--dependency=afterok:${INT_JOB_D7_5}"  ;;
             D7_11) [[ -n "$INT_JOB_D7_11" ]] && dep_flag="--dependency=afterok:${INT_JOB_D7_11}" ;;
         esac
-        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${SCRIPT_DIR}/apply_reference_embeddings.py -i ${int_output} -c ${csv} -o ${int_output}"
+        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${SCRIPT_DIR}/apply_reference_embeddings.py -i ${int_input} -c ${csv} -o ${embed_output}"
         job_id=$(sbatch --parsable $dep_flag \
             --job-name="embed_${timepoint}" \
             --partition=prod_short,prod_med,prod_long \
@@ -316,7 +305,7 @@ for timepoint in "D7_5" "D7_11"; do
     else
         singularity exec -B "$BINDS" "$CONTAINER" \
             python "${SCRIPT_DIR}/apply_reference_embeddings.py" \
-            -i "$int_output" -c "$csv" -o "$int_output"
+            -i "$int_input" -c "$csv" -o "$embed_output"
     fi
 done
 

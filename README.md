@@ -115,11 +115,12 @@ bash preprocessing/run_preprocessing.sh \
     --mode slurm
 ```
 
-This submits three rounds of SLURM jobs with automatic dependencies:
+This submits four rounds of SLURM jobs with automatic dependencies:
 
 1. **CellBender** — ambient RNA removal per sample (GPU, ~2 h each)
 2. **Preprocessing** — doublet removal, QC filtering, normalisation, HVG selection, cell-cycle regression, clustering, UMAP (8 CPU / 64 GB, ~2 h each)
 3. **Integration** — Scanorama batch correction and joint UMAP per timepoint (D7\_5 and D7\_11)
+4. **Apply reference embeddings** — transfers UMAP coordinates and Leiden cluster labels from the reference dataset onto the integrated objects
 
 ### Run locally (singularity)
 
@@ -132,21 +133,31 @@ bash preprocessing/run_preprocessing.sh \
     --mode local
 ```
 
-### Resume from a completed stage
+### Resuming and re-running
 
-If CellBender has already been run, skip it and scan the output directory for existing filtered h5 files:
+By default every stage checks whether its output file already exists and skips itself if it does, so interrupted runs can be resumed safely by re-running the same command.
+
+To force all stages to re-run regardless of existing outputs, add `-F` / `--force`:
 
 ```bash
+bash reproduce.sh \
+    --fastq-dir /path/to/fastqs \
+    --output-dir /path/to/output \
+    --container ghcr.io/kidneyregeneration/zylberberg2026:main \
+    --force
+```
+
+The same flag is accepted by `run_preprocessing.sh` directly. You can also skip earlier stages entirely with `--start-from`:
+
+```bash
+# Skip CellBender, resume from preprocessing
 bash preprocessing/run_preprocessing.sh \
     --container ghcr.io/kidneyregeneration/zylberberg2026:main \
     --output-dir /path/to/output \
     --mode slurm \
     --start-from preprocessing
-```
 
-To run integration only from existing preprocessed h5ad files:
-
-```bash
+# Run integration only from existing preprocessed h5ad files
 bash preprocessing/run_preprocessing.sh \
     --container ghcr.io/kidneyregeneration/zylberberg2026:main \
     --output-dir /path/to/output \
@@ -167,10 +178,14 @@ output/
 │       └── qc_plots/
 └── integration/
     ├── D7_5_integrated.h5ad
+    ├── D7_5_integrated_reference_embeddings.h5ad
     ├── D7_5_qc/
     ├── D7_11_integrated.h5ad
+    ├── D7_11_integrated_reference_embeddings.h5ad
     └── D7_11_qc/
 ```
+
+The `_reference_embeddings.h5ad` files contain the UMAP coordinates and Leiden cluster labels transferred from the reference dataset. When these files are present the apply-embeddings stage is skipped on subsequent runs (unless `--force` is passed).
 
 ---
 
