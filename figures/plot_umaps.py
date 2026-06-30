@@ -73,7 +73,7 @@ DISTAL_CLUSTER_ORDER = [
 
 # ─── Layout / style ───────────────────────────────────────────────────────────
 
-POINT_SIZE  = 4      # pt²
+POINT_SIZE  = 2      # pt²
 FIG_DPI     = 300
 NCOLS       = 4      # subplots per row
 SUBPLOT_W   = 3.5    # inches
@@ -139,7 +139,7 @@ def _axis_limits(adata, pad=0.05):
 
 # ─── Core plotting function ───────────────────────────────────────────────────
 
-def plot_umap_by_sample(adata, obs_key, out_path, fig_title, preferred_order):
+def plot_umap_by_sample(adata, obs_key, out_path, fig_title, preferred_order, point_size=2):
     """
     One subplot per sample in canonical order, coloured by obs_key.
     Only the sample's own cells are plotted — no grey background.
@@ -175,7 +175,7 @@ def plot_umap_by_sample(adata, obs_key, out_path, fig_title, preferred_order):
                 continue
             ax.scatter(
                 umap_x[ct_mask], umap_y[ct_mask],
-                c=color_map[ct], s=POINT_SIZE,
+                c=color_map[ct], s=point_size,
                 linewidths=0, rasterized=True,
             )
 
@@ -230,6 +230,7 @@ def main():
         out_path=out_dir / "D7_5_umap_by_sample.png",
         fig_title="D7+5 — cell type by sample",
         preferred_order=CELL_TYPE_ORDER,
+        point_size=POINT_SIZE
     )
 
     print("Plotting D7+11…")
@@ -239,6 +240,7 @@ def main():
         out_path=out_dir / "D7_11_umap_by_sample.png",
         fig_title="D7+11 — cell type by sample",
         preferred_order=CELL_TYPE_ORDER,
+        point_size=POINT_SIZE
     )
 
     if "cell_type_distal" not in adata_d11.obs.columns:
@@ -255,6 +257,7 @@ def main():
                 out_path=out_dir / "D7_11_distal_umap_by_sample.png",
                 fig_title="D7+11 distal subtypes by sample",
                 preferred_order=DISTAL_CLUSTER_ORDER,
+                point_size=6
             )
 
     print("\nDone.")

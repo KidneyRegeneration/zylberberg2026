@@ -339,3 +339,33 @@ else
         --d7-11 "${D7_11_H5AD}" \
         --output-dir "${FIGURES_OUTDIR}/umaps"
 fi
+
+# ─── Stage 8: Proportion barplots ─────────────────────────────────────────────
+
+echo ""
+echo "=== Stage 8: Proportion barplots ==="
+
+PROP_SENTINEL="${FIGURES_OUTDIR}/proportions/D7_5_proportions.png"
+
+if [ "$FORCE" = "false" ] && [ -f "$PROP_SENTINEL" ]; then
+    echo "  Proportion figures exist, skipping (use --force to regenerate)"
+elif [ ! -f "$D7_5_H5AD" ] || [ ! -f "$D7_11_H5AD" ]; then
+    echo "  Classified h5ad files not yet available."
+    if [ "$MODE" = "slurm" ]; then
+        echo "  After all SLURM jobs complete, run:"
+        echo ""
+        echo "    singularity exec -B ${OUTPUT_DIR},${SCRIPT_DIR} ${CONTAINER} \\"
+        echo "        python ${SCRIPT_DIR}/figures/plot_proportions.py \\"
+        echo "        --d7-5  ${D7_5_H5AD} \\"
+        echo "        --d7-11 ${D7_11_H5AD} \\"
+        echo "        --output-dir ${FIGURES_OUTDIR}/proportions"
+        echo ""
+    fi
+else
+    mkdir -p "${FIGURES_OUTDIR}/proportions"
+    singularity exec -B "${OUTPUT_DIR},${SCRIPT_DIR}" "${CONTAINER}" \
+        python "${SCRIPT_DIR}/figures/plot_proportions.py" \
+        --d7-5  "${D7_5_H5AD}" \
+        --d7-11 "${D7_11_H5AD}" \
+        --output-dir "${FIGURES_OUTDIR}/proportions"
+fi
