@@ -109,13 +109,12 @@ DISTAL_CLUSTER_ORDER = ["Cluster 1", "Cluster 2", "Cluster 3",
 # Translation from the named types in D7_11_distal_labels.csv
 # (as extracted from the reference h5ad) to the Cluster N display labels.
 NAMED_TO_CLUSTER = {
-    "DT":               "Cluster 4",
-    "LOH":              "Cluster 1",
     "LOH/Macula Densa": "Cluster 1",
-    "Late DT":          "Cluster 5",
-    "TAL/DCT":          "Cluster 3",
-    "CNT":              "Cluster 6",
     "TAL":              "Cluster 2",
+    "TAL/DCT":          "Cluster 3",
+    "DT":               "Cluster 4",
+    "Late DT":          "Cluster 5",
+    "CNT":              "Cluster 6",
 }
 
 DISTAL_VIOLIN_GENES = {
@@ -243,83 +242,67 @@ def assign_chir(adata):
 
 def apply_distal_labels(adata, distal_labels_csv):
     """
-    Assign cell_type_distal by matching barcodes against a reference CSV.
+    Assign cell_type_distal by direct barcode matching against a reference CSV.
 
     The CSV is produced by extract_reference_embeddings.py from the reference
-    h5ad (D7+11_withLOH.h5ad) which already has the correct distal subtype
-    labels. Direct barcode transfer avoids re-running Leiden on a different
-    X_scanorama embedding (which produces a different number of communities).
-
-    cell_type_distal is set to:
-      - The reference distal cluster label for matched DT/LOH cells
-      - The cell_type value for unmatched DT/LOH cells (fallback)
-      - The cell_type value for all other cells
+    h5ad (D7+11_withLOH.h5ad). Labels are transferred purely by barcode — no
+    cell_type subsetting — so only cells present in the reference CSV receive
+    a cell_type_distal value. Unmatched cells are left as NaN; they are
+    excluded from distal UMAP and violin plots.
     """
-    # Initialise as copy of cell_type
-    adata.obs["cell_type_distal"] = adata.obs["cell_type"].astype(str)
+    adata.obs["cell_type_distal"] = pd.Categorical(
+        [None] * len(adata), categories=DISTAL_CLUSTER_ORDER
+    )
 
     if distal_labels_csv is None:
-        warnings.warn(
-            "No --distal-labels CSV provided. "
-            "cell_type_distal will equal cell_type for all DT/LOH cells."
-        )
-        adata.obs["cell_type_distal"] = pd.Categorical(adata.obs["cell_type_distal"])
+        warnings.warn("No --distal-labels CSV provided; cell_type_distal will be empty.")
         return
 
     csv_path = Path(distal_labels_csv)
     if not csv_path.exists():
         warnings.warn(
             f"Distal labels CSV not found: {csv_path}. "
-            "cell_type_distal will equal cell_type for all DT/LOH cells. "
             "Run extract_reference_embeddings.py to generate it."
         )
-        adata.obs["cell_type_distal"] = pd.Categorical(adata.obs["cell_type_distal"])
         return
 
     print(f"  Loading distal labels: {csv_path}")
     ref = pd.read_csv(csv_path)
 
-    # Translate named types (from the reference h5ad) → "Cluster N" labels
+    # Translate named types → "Cluster N" labels; drop rows without a mapping
     n_unknown = (~ref["cell_type_distal"].isin(NAMED_TO_CLUSTER)).sum()
     if n_unknown:
         unrecognised = ref.loc[~ref["cell_type_distal"].isin(NAMED_TO_CLUSTER),
                                "cell_type_distal"].unique().tolist()
         warnings.warn(
-            f"Distal label CSV contains {n_unknown} rows with unrecognised "
-            f"named types (not in NAMED_TO_CLUSTER): {unrecognised}. "
-            "These cells will retain their cell_type value."
+            f"Distal label CSV: {n_unknown} rows with unrecognised named "
+            f"types (skipped): {unrecognised}"
         )
     ref["cell_type_distal"] = ref["cell_type_distal"].map(NAMED_TO_CLUSTER)
+    ref = ref.dropna(subset=["cell_type_distal"])
 
     # Build composite key (same format as apply_reference_embeddings.py)
-    ref = ref.dropna(subset=["cell_type_distal"])
     ref["_key"] = ref["barcode"] + "_" + ref["sample"].astype(str)
     ref_lookup = ref.set_index("_key")["cell_type_distal"].to_dict()
 
-    # Match DT+LOH cells only
-    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
-    adata_sub = adata[distal_mask]
-
+    # Match all cells by barcode — no cell_type subsetting
     bc16 = (
-        pd.Series(adata_sub.obs_names, index=adata_sub.obs_names)
+        pd.Series(adata.obs_names, index=adata.obs_names)
         .str.split("-").str[0].str[:16]
     )
-    query_keys = bc16 + "-1_" + adata_sub.obs["sample"].astype(str)
+    query_keys = bc16 + "-1_" + adata.obs["sample"].astype(str)
     matched = query_keys.map(ref_lookup)
 
     n_matched = matched.notna().sum()
-    n_total   = len(adata_sub)
-    pct = 100 * n_matched / n_total if n_total else 0.0
-    print(f"  Matched {n_matched:,} / {n_total:,} DT+LOH barcodes ({pct:.1f}%)")
+    pct = 100 * n_matched / len(adata)
+    print(f"  Matched {n_matched:,} / {len(adata):,} barcodes ({pct:.1f}%)")
 
     adata.obs.loc[matched.index[matched.notna()], "cell_type_distal"] = (
         matched.dropna().values
     )
 
-    adata.obs["cell_type_distal"] = pd.Categorical(adata.obs["cell_type_distal"])
-
-    print("  Distal cell_type_distal breakdown:")
-    print(adata.obs.loc[distal_mask, "cell_type_distal"].value_counts().to_string())
+    print("  Distal cell_type_distal breakdown (matched cells only):")
+    print(adata.obs["cell_type_distal"].value_counts(dropna=True).to_string())
 
 
 # ─── Plots ────────────────────────────────────────────────────────────────────
@@ -346,26 +329,30 @@ def plot_umaps(adata, out_dir):
 
 
 def plot_distal_umaps(adata, out_dir):
-    """QC UMAPs for cell_type_distal: full dataset and DT+LOH subset."""
+    """QC UMAPs coloured by cell_type_distal, restricted to cells with an assignment."""
     sc.settings.set_figure_params(dpi=150, facecolor="white", frameon=False)
 
     if "cell_type_distal" not in adata.obs.columns:
         return
 
-    # Full dataset coloured by cell_type_distal
+    assigned = adata.obs["cell_type_distal"].notna()
+    if assigned.sum() == 0:
+        warnings.warn("No cells have a cell_type_distal value — skipping distal UMAPs")
+        return
+
+    adata_d = adata[assigned]
+
+    # Full assigned subset coloured by cell_type_distal
     fig, ax = plt.subplots(figsize=(8, 7))
-    sc.pl.umap(adata, color="cell_type_distal", ax=ax, show=False,
+    sc.pl.umap(adata_d, color="cell_type_distal", ax=ax, show=False,
                title="Cell type (distal)")
     _save_close(out_dir / "umap_cell_type_distal.png")
 
-    # DT+LOH subset only (uses reference UMAP coordinates already embedded)
-    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
-    if distal_mask.sum() > 0:
-        adata_sub = adata[distal_mask]
-        fig, ax = plt.subplots(figsize=(7, 7))
-        sc.pl.umap(adata_sub, color="cell_type_distal", ax=ax, show=False,
-                   title="Distal subtypes (DT+LOH cells)")
-        _save_close(out_dir / "umap_distal_cells.png")
+    # Same cells, coloured by broad cell_type (QC: confirm DT/LOH source)
+    fig, ax = plt.subplots(figsize=(8, 7))
+    sc.pl.umap(adata_d, color="cell_type", ax=ax, show=False,
+               title="Distal cells — broad cell type")
+    _save_close(out_dir / "umap_distal_cells.png")
 
 
 def _stacked_violin(adata, gene_groups, groupby, categories_order, out_path):
@@ -394,16 +381,16 @@ def plot_stacked_violin(adata, out_dir):
 
 
 def plot_distal_violin(adata, out_dir):
-    """Stacked violin for DT+LOH cells grouped by cell_type_distal."""
+    """Stacked violin for distal-assigned cells grouped by cell_type_distal."""
     if "cell_type_distal" not in adata.obs.columns:
         return
 
-    distal_mask = adata.obs["cell_type"].isin(["DT", "LOH"])
-    if distal_mask.sum() == 0:
+    assigned = adata.obs["cell_type_distal"].notna()
+    if assigned.sum() == 0:
         return
 
-    adata_sub = adata[distal_mask].copy()
-    present = set(adata_sub.obs["cell_type_distal"].unique())
+    adata_sub = adata[assigned].copy()
+    present = set(adata_sub.obs["cell_type_distal"].dropna().unique())
     order = [c for c in DISTAL_CLUSTER_ORDER if c in present]
     order += sorted(present - set(DISTAL_CLUSTER_ORDER))
 
