@@ -6,6 +6,8 @@ set -euo pipefail
 shopt -s nullglob
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_DIR=$(dirname "$SCRIPT_DIR")
+CLASSIFY_DIR="${REPO_DIR}/cell_classification"
 
 MODE="slurm"
 START_FROM="cellbender"
@@ -69,7 +71,7 @@ OUTPUT_DIR=$(realpath "$OUTPUT_DIR")
 [[ -n "$CELLRANGER_DIR" ]] && CELLRANGER_DIR=$(realpath "$CELLRANGER_DIR")
 
 # Build bind paths from whatever directories are in play
-BINDS="${OUTPUT_DIR},${SCRIPT_DIR}"
+BINDS="${OUTPUT_DIR},${SCRIPT_DIR},${CLASSIFY_DIR}"
 [[ -n "$CELLRANGER_DIR" ]] && BINDS="${CELLRANGER_DIR},${BINDS}"
 
 echo "Mode:                 $MODE"
@@ -270,6 +272,9 @@ echo ""
 
 echo "=== Stage 4: Apply reference embeddings ==="
 
+EMBED_JOB_D7_5=""
+EMBED_JOB_D7_11=""
+
 EMBED_DIR="${SCRIPT_DIR}/reference_embeddings"
 
 for timepoint in "D7_5" "D7_11"; do
@@ -302,10 +307,71 @@ for timepoint in "D7_5" "D7_11"; do
             --cpus-per-task=4 --mem=32G --time=00:30:00 \
             --wrap "$WRAP_CMD")
         echo "    Submitted embedding job $job_id"
+        case "$timepoint" in
+            D7_5)  EMBED_JOB_D7_5="$job_id"  ;;
+            D7_11) EMBED_JOB_D7_11="$job_id" ;;
+        esac
     else
         singularity exec -B "$BINDS" "$CONTAINER" \
             python "${SCRIPT_DIR}/apply_reference_embeddings.py" \
             -i "$int_input" -c "$csv" -o "$embed_output"
+    fi
+done
+
+echo ""
+
+# ─── Stage 5: Cell classification ────────────────────────────────────────────
+# Assigns cell types based on transferred Leiden labels and runs the distal
+# subcluster analysis for D7+11. Depends on Stage 4 (reference embeddings).
+
+echo "=== Stage 5: Cell classification ==="
+
+CLASSIFY_OUTDIR="${OUTPUT_DIR}/cell_classification"
+mkdir -p "$CLASSIFY_OUTDIR"
+
+for timepoint in "D7_5" "D7_11"; do
+    embed_output="${int_outdir}/${timepoint}_integrated_reference_embeddings.h5ad"
+    classify_script="${CLASSIFY_DIR}/classify_${timepoint}.py"
+    classify_outdir="${CLASSIFY_OUTDIR}/${timepoint}"
+    classified_h5ad="${classify_outdir}/${timepoint}_classified.h5ad"
+
+    if [ ! -f "$classify_script" ]; then
+        echo "  No classification script for $timepoint — skipping"
+        continue
+    fi
+
+    # In local mode, skip if embed output is missing and we have nothing to depend on
+    if [ "$MODE" = "local" ] && [ ! -f "$embed_output" ]; then
+        echo "  $timepoint — reference embeddings output not found — skipping classification"
+        continue
+    fi
+
+    if [ "$FORCE" = "false" ] && [ -f "$classified_h5ad" ]; then
+        echo "  $timepoint — classified h5ad exists, skipping"
+        continue
+    fi
+
+    mkdir -p "$classify_outdir"
+    echo "  $timepoint → $classified_h5ad"
+
+    if [ "$MODE" = "slurm" ]; then
+        dep_flag=""
+        case "$timepoint" in
+            D7_5)  [[ -n "$EMBED_JOB_D7_5"  ]] && dep_flag="--dependency=afterok:${EMBED_JOB_D7_5}"  ;;
+            D7_11) [[ -n "$EMBED_JOB_D7_11" ]] && dep_flag="--dependency=afterok:${EMBED_JOB_D7_11}" ;;
+        esac
+        WRAP_CMD="module load apptainer && apptainer exec -B ${BINDS} ${CONTAINER} python ${classify_script} -i ${embed_output} -o ${classify_outdir}"
+        job_id=$(sbatch --parsable $dep_flag \
+            --job-name="classify_${timepoint}" \
+            --partition=prod_short,prod_med,prod_long \
+            --cpus-per-task=4 --mem=32G --time=01:00:00 \
+            --wrap "$WRAP_CMD")
+        echo "    Submitted classification job $job_id"
+    else
+        singularity exec -B "$BINDS" "$CONTAINER" \
+            python "${classify_script}" \
+            -i "$embed_output" \
+            -o "$classify_outdir"
     fi
 done
 

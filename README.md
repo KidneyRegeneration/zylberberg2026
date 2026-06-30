@@ -115,12 +115,13 @@ bash preprocessing/run_preprocessing.sh \
     --mode slurm
 ```
 
-This submits four rounds of SLURM jobs with automatic dependencies:
+This submits five rounds of SLURM jobs with automatic dependencies:
 
 1. **CellBender** — ambient RNA removal per sample (GPU, ~2 h each)
 2. **Preprocessing** — doublet removal, QC filtering, normalisation, HVG selection, cell-cycle regression, clustering, UMAP (8 CPU / 64 GB, ~2 h each)
 3. **Integration** — Scanorama batch correction and joint UMAP per timepoint (D7\_5 and D7\_11)
 4. **Apply reference embeddings** — transfers UMAP coordinates and Leiden cluster labels from the reference dataset onto the integrated objects
+5. **Cell classification** — assigns cell types from Leiden cluster labels; for D7+11 also sub-clusters the distal (DT) population at Leiden resolution 0.5
 
 ### Run locally (singularity)
 
@@ -176,16 +177,33 @@ output/
 │   └── preprocessing/
 │       ├── <SAMPLE>.h5ad
 │       └── qc_plots/
-└── integration/
-    ├── D7_5_integrated.h5ad
-    ├── D7_5_integrated_reference_embeddings.h5ad
-    ├── D7_5_qc/
-    ├── D7_11_integrated.h5ad
-    ├── D7_11_integrated_reference_embeddings.h5ad
-    └── D7_11_qc/
+├── integration/
+│   ├── D7_5_integrated.h5ad
+│   ├── D7_5_integrated_reference_embeddings.h5ad
+│   ├── D7_5_qc/
+│   ├── D7_11_integrated.h5ad
+│   ├── D7_11_integrated_reference_embeddings.h5ad
+│   └── D7_11_qc/
+└── cell_classification/
+    ├── D7_5/
+    │   ├── D7_5_classified.h5ad
+    │   ├── umap_leiden.png
+    │   ├── umap_cell_type.png
+    │   ├── umap_chir.png
+    │   ├── umap_marker_genes.png
+    │   └── D7_5_violin.cell_type.svg
+    └── D7_11/
+        ├── D7_11_classified.h5ad
+        ├── umap_leiden.png
+        ├── umap_cell_type.png
+        ├── umap_chir.png
+        ├── umap_marker_genes.png
+        ├── umap_distal_subclusters.png
+        ├── D7_11_violin.cell_type.svg
+        └── D7_11_violin.cell_type_distal.svg
 ```
 
-The `_reference_embeddings.h5ad` files contain the UMAP coordinates and Leiden cluster labels transferred from the reference dataset. When these files are present the apply-embeddings stage is skipped on subsequent runs (unless `--force` is passed).
+The `_reference_embeddings.h5ad` files contain the UMAP coordinates and Leiden cluster labels transferred from the reference dataset. When these files are present the apply-embeddings stage is skipped on subsequent runs (unless `--force` is passed). The `_classified.h5ad` files add `cell_type`, `chir`, and (for D7+11) `cell_type_distal` and `distal_leiden` columns.
 
 ---
 

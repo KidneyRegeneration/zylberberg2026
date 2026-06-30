@@ -2,13 +2,15 @@
 # reproduce.sh — end-to-end reproduction of the Zylberberg 2026 scRNA-seq pipeline.
 #
 # Stages:
-#   1. Cell Ranger  — FASTQ → gene count matrices (one job per sample)
-#   2. CellBender   — ambient RNA removal (GPU)
-#   3. Preprocessing — QC, doublet removal, normalisation, clustering
-#   4. Integration  — Scanorama batch correction per timepoint
+#   1. Cell Ranger       — FASTQ → gene count matrices (one job per sample)
+#   2. CellBender        — ambient RNA removal (GPU)
+#   3. Preprocessing     — QC, doublet removal, normalisation, clustering
+#   4. Integration       — Scanorama batch correction per timepoint
+#   5. Apply embeddings  — transfer reference UMAP + Leiden labels
+#   6. Cell classification — assign cell types; distal subcluster for D7+11
 #
-# Stages 2-4 are orchestrated by preprocessing/run_preprocessing.sh.
-# In SLURM mode, stages 2-4 are submitted as a launcher job that depends
+# Stages 2-6 are orchestrated by preprocessing/run_preprocessing.sh.
+# In SLURM mode, stages 2-6 are submitted as a launcher job that depends
 # on all Cell Ranger jobs completing successfully.
 #
 # Usage:
@@ -223,7 +225,7 @@ echo ""
 # Paths are written literally into the submitted script via a heredoc so that
 # SLURM does not need to resolve any variables at job runtime.
 
-echo "=== Stages 2-4: CellBender / Preprocessing / Integration / Apply embeddings ==="
+echo "=== Stages 2-6: CellBender / Preprocessing / Integration / Apply embeddings / Cell classification ==="
 
 # Propagate --force to run_preprocessing.sh
 FORCE_ARG=""
