@@ -38,7 +38,7 @@ from colour_map import get_hex  # noqa: E402
 
 from constants import (  # noqa: E402
     SAMPLE_RENAME, SAMPLE_ORDER,
-    CELL_TYPE_ORDER, DISTAL_CLUSTER_ORDER,
+    CELL_TYPE_ORDER, DISTAL_CLUSTER_ORDER, NAMED_TO_CLUSTER,
 )
 
 FIG_DPI    = 300
@@ -46,6 +46,21 @@ BAR_HEIGHT = 0.65   # fraction of the y-slot used by each bar
 
 D7_5_SUBSET  = ["Distal RV", "ED", "NPC1", "NPC2", "PTA", "RV/CSB"]
 D7_11_SUBSET = ["DT", "LOH", "EDT", "EPT", "EPod", "EN", "NPC"]
+
+
+def _normalise_distal_clusters(adata):
+    """Remap named cell_type_distal values to 'Cluster N' labels if needed.
+
+    Fully processed h5ads already have Cluster N values; this is a no-op in
+    that case. When loading an h5ad that still contains the source names
+    (LOH/Macula Densa, TAL, …) — e.g. in --figures-only mode — the remapping
+    is applied so downstream plots use the correct labels and colours.
+    """
+    if "cell_type_distal" not in adata.obs.columns:
+        return
+    adata.obs["cell_type_distal"] = (
+        adata.obs["cell_type_distal"].astype(object).replace(NAMED_TO_CLUSTER)
+    )
 
 
 # ─── Helpers (shared with plot_umaps.py) ─────────────────────────────────────
@@ -188,6 +203,7 @@ def main():
     print(f"Reading D7+11: {args.d7_11}")
     adata_d11 = sc.read_h5ad(args.d7_11)
     print(f"  {len(adata_d11):,} cells")
+    _normalise_distal_clusters(adata_d11)
 
     print("\nPlotting D7+5 proportions (all groups)…")
     plot_proportions(

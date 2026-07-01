@@ -32,6 +32,8 @@ import scanpy as sc
 sys.path.insert(0, str(Path(__file__).parent.parent / "cell_classification"))
 from colour_map import get_hex  # noqa: E402
 
+from constants import NAMED_TO_CLUSTER  # noqa: E402  (figures/constants.py)
+
 # ─── Canonical sample ordering and display names ───────────────────────────────
 
 # Maps the raw suffix (after stripping the D7_{n}_ prefix) to the display label.
@@ -85,6 +87,20 @@ SUBPLOT_H   = 3.5    # inches
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
+
+def _normalise_distal_clusters(adata):
+    """Remap named cell_type_distal values to 'Cluster N' labels if needed.
+
+    A no-op when values are already in Cluster N form (normal pipeline output).
+    Applies the remapping when loading a fully processed h5ad that still stores
+    the source names (LOH/Macula Densa, TAL, …) — e.g. via --figures-only.
+    """
+    if "cell_type_distal" not in adata.obs.columns:
+        return
+    adata.obs["cell_type_distal"] = (
+        adata.obs["cell_type_distal"].astype(object).replace(NAMED_TO_CLUSTER)
+    )
+
 
 def arg_parse():
     p = argparse.ArgumentParser(
@@ -316,6 +332,7 @@ def main():
     print(f"Reading D7+11: {args.d7_11}")
     adata_d11 = sc.read_h5ad(args.d7_11)
     print(f"  {len(adata_d11):,} cells")
+    _normalise_distal_clusters(adata_d11)
 
     print("\nPlotting D7+5 overview (cell type | CHIR | DKCC)…")
     plot_umap_overview(adata_d5, "D7+5", out_dir / "D7_5_umap_overview.png")

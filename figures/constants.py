@@ -37,3 +37,16 @@ DISTAL_CLUSTER_ORDER = [
     "Cluster 1", "Cluster 2", "Cluster 3",
     "Cluster 4", "Cluster 5", "Cluster 6",
 ]
+
+# Remaps named distal subtypes (as stored in the reference CSV) to the
+# canonical "Cluster N" labels used throughout the figures.  Fully processed
+# h5ads from the pipeline already have Cluster N values; this mapping is
+# applied defensively so the figure scripts work correctly either way.
+NAMED_TO_CLUSTER = {
+    "LOH/Macula Densa": "Cluster 1",
+    "TAL":              "Cluster 2",
+    "TAL/DCT":          "Cluster 3",
+    "DT":               "Cluster 4",
+    "Late DT":          "Cluster 5",
+    "CNT":              "Cluster 6",
+}
