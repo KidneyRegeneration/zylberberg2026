@@ -363,9 +363,9 @@ def main():
     if "cell_type_distal" not in adata_d11.obs.columns:
         warnings.warn("No cell_type_distal column — skipping distal UMAP")
     else:
-        assigned = adata_d11.obs["cell_type_distal"].notna()
+        assigned = adata_d11.obs["cell_type_distal"].str.startswith("Cluster", na=False)
         if assigned.sum() == 0:
-            warnings.warn("No cells have cell_type_distal — skipping distal UMAP")
+            warnings.warn("No cells have Cluster* cell_type_distal — skipping distal UMAP")
         else:
             print("Plotting D7+11 distal subtypes…")
             plot_umap_by_sample(

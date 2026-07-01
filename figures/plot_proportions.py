@@ -240,9 +240,9 @@ def main():
     if "cell_type_distal" not in adata_d11.obs.columns:
         warnings.warn("No cell_type_distal column — skipping distal proportions")
     else:
-        assigned = adata_d11.obs["cell_type_distal"].notna()
+        assigned = adata_d11.obs["cell_type_distal"].str.startswith("Cluster", na=False)
         if assigned.sum() == 0:
-            warnings.warn("No cells have cell_type_distal — skipping distal proportions")
+            warnings.warn("No cells have Cluster* cell_type_distal — skipping distal proportions")
         else:
             print("Plotting D7+11 distal proportions…")
             plot_proportions(
