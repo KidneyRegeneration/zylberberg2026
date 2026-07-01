@@ -12,11 +12,14 @@ independent between genes.
 
 Outputs (PNG, 300 dpi):
   D7_5_RV_CSB_violins.png   — RV/CSB subset: MECOM | WT1 | NOTCH2
-  D7_5_ED_violins.png       — ED subset:     GATA3 | TFAP2A
+  D7_5_ED_violins.png       — ED subset:     TFAP2A | GATA3
+  D7_11_LOH_violins.png     — LOH subset:    PAPPA2 | SIM2 | CLDN10
+  D7_11_DT_violins.png      — DT subset:     CALB1 | SLC8A1 | GATA3
 
 Usage:
     python figures/plot_violins.py \\
-        --d7-5 <path>/D7_5_classified.h5ad \\
+        --d7-5  <path>/D7_5_classified.h5ad \\
+        --d7-11 <path>/D7_11_classified.h5ad \\
         --output-dir figures/output/violins/
 """
 
@@ -54,9 +57,14 @@ SAMPLE_COLOURS = {
 
 # ─── Cell types and gene lists ───────────────────────────────────────────────
 
-VIOLIN_GROUPS = {
+VIOLIN_GROUPS_D7_5 = {
     "RV/CSB": ["MECOM", "WT1", "NOTCH2"],
-    "ED":     ["GATA3", "TFAP2A"],
+    "ED":     ["TFAP2A", "GATA3"],
+}
+
+VIOLIN_GROUPS_D7_11 = {
+    "LOH": ["PAPPA2", "SIM2", "CLDN10"],
+    "DT":  ["CALB1", "SLC8A1", "GATA3"],
 }
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -66,8 +74,10 @@ def arg_parse():
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p.add_argument("--d7-5",       required=True, help="D7_5_classified.h5ad")
-    p.add_argument("--output-dir", required=True, help="Directory for output PNGs")
+    p.add_argument("--d7-5",       required=True,  help="D7_5_classified.h5ad")
+    p.add_argument("--d7-11",      required=False, default=None,
+                   help="D7_11_classified.h5ad (optional; generates D7+11 violin plots)")
+    p.add_argument("--output-dir", required=True,  help="Directory for output PNGs")
     return p.parse_args()
 
 
@@ -128,11 +138,11 @@ def _half_violin(ax, data, pos, side, color, width=0.7):
         body.set_linewidth(0.5)
         body.set_alpha(0.9)
 
-    med = float(np.median(data))
-    if side == "left":
-        ax.hlines(med, pos - width / 2, pos, colors="black", linewidth=1.2, zorder=4)
-    else:
-        ax.hlines(med, pos, pos + width / 2, colors="black", linewidth=1.2, zorder=4)
+    # med = float(np.median(data))
+    # if side == "left":
+    #     ax.hlines(med, pos - width / 2, pos, colors="black", linewidth=1.2, zorder=4)
+    # else:
+    #     ax.hlines(med, pos, pos + width / 2, colors="black", linewidth=1.2, zorder=4)
 
 
 # ─── Main plotting function ───────────────────────────────────────────────────
@@ -155,7 +165,7 @@ def plot_violin_figure(adata, cell_type, genes, label_to_raw, out_path):
 
     fig, axes = plt.subplots(
         n_rows, n_cols,
-        figsize=(n_cols * 2.2, n_rows * 3.0),
+        figsize=(n_cols * 2.2, n_rows * 1.5),
         squeeze=False,
     )
 
@@ -243,11 +253,23 @@ def main():
 
     label_to_raw = _build_label_to_raw(adata)
 
-    for cell_type, genes in VIOLIN_GROUPS.items():
+    for cell_type, genes in VIOLIN_GROUPS_D7_5.items():
         safe_name = cell_type.replace("/", "_").replace(" ", "_")
         out_path  = out_dir / f"D7_5_{safe_name}_violins.png"
-        print(f"\nPlotting {cell_type}…")
+        print(f"\nPlotting D7+5 {cell_type}…")
         plot_violin_figure(adata, cell_type, genes, label_to_raw, out_path)
+
+    if args.d7_11:
+        print(f"\nReading D7+11: {args.d7_11}")
+        adata_d11 = sc.read_h5ad(args.d7_11)
+        print(f"  {len(adata_d11):,} cells")
+        label_to_raw_d11 = _build_label_to_raw(adata_d11)
+
+        for cell_type, genes in VIOLIN_GROUPS_D7_11.items():
+            safe_name = cell_type.replace("/", "_").replace(" ", "_")
+            out_path  = out_dir / f"D7_11_{safe_name}_violins.png"
+            print(f"\nPlotting D7+11 {cell_type}…")
+            plot_violin_figure(adata_d11, cell_type, genes, label_to_raw_d11, out_path)
 
     print("\nDone.")
 

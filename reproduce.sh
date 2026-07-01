@@ -406,7 +406,7 @@ else
         --job-name="fig_vlns" \
         --partition=prod_short,prod_med,prod_long \
         --cpus-per-task=4 --mem=32G --time=01:00:00 \
-        --wrap "module load apptainer && apptainer exec -B ${OUTPUT_DIR},${SCRIPT_DIR} ${CONTAINER} python ${SCRIPT_DIR}/figures/plot_violins.py --d7-5 ${D7_5_H5AD} --output-dir ${FIGURES_OUTDIR}/violins")
+        --wrap "module load apptainer && apptainer exec -B ${OUTPUT_DIR},${SCRIPT_DIR} ${CONTAINER} python ${SCRIPT_DIR}/figures/plot_violins.py --d7-5 ${D7_5_H5AD} --d7-11 ${D7_11_H5AD} --output-dir ${FIGURES_OUTDIR}/violins")
     echo "  Submitted violin plots job \$vln_job (dep: \${classify_dep:-none})"
 fi
 LAUNCHER
@@ -555,12 +555,13 @@ else
             --job-name="fig_vlns" \
             --partition=prod_short,prod_med,prod_long \
             --cpus-per-task=4 --mem=32G --time=01:00:00 \
-            --wrap "module load apptainer && apptainer exec -B ${FIG_BIND} ${CONTAINER} python ${SCRIPT_DIR}/figures/plot_violins.py --d7-5 ${D7_5_H5AD} --output-dir ${FIGURES_OUTDIR}/violins")
+            --wrap "module load apptainer && apptainer exec -B ${FIG_BIND} ${CONTAINER} python ${SCRIPT_DIR}/figures/plot_violins.py --d7-5 ${D7_5_H5AD} --d7-11 ${D7_11_H5AD} --output-dir ${FIGURES_OUTDIR}/violins")
         echo "  Submitted violin plots job $vln_job"
     else
         singularity exec -B "${FIG_BIND}" "${CONTAINER}" \
             python "${SCRIPT_DIR}/figures/plot_violins.py" \
-            --d7-5 "${D7_5_H5AD}" \
+            --d7-5  "${D7_5_H5AD}" \
+            --d7-11 "${D7_11_H5AD}" \
             --output-dir "${FIGURES_OUTDIR}/violins"
     fi
 fi
