@@ -395,6 +395,20 @@ else
         --wrap "module load apptainer && apptainer exec -B ${OUTPUT_DIR},${SCRIPT_DIR} ${CONTAINER} python ${SCRIPT_DIR}/figures/plot_dotplots.py --d7-5 ${D7_5_H5AD} --d7-11 ${D7_11_H5AD} --output-dir ${FIGURES_OUTDIR}/dotplots")
     echo "  Submitted dotplots job \$dot_job (dep: \${classify_dep:-none})"
 fi
+
+# Stage 10: Violin plots
+vln_sentinel="${FIGURES_OUTDIR}/violins/D7_5_RV_CSB_violins.png"
+if [ "${FORCE}" = "false" ] && [ -f "\$vln_sentinel" ]; then
+    echo "  Violin figures already exist, skipping"
+else
+    mkdir -p "${FIGURES_OUTDIR}/violins"
+    vln_job=\$(sbatch --parsable \$classify_dep \
+        --job-name="fig_vlns" \
+        --partition=prod_short,prod_med,prod_long \
+        --cpus-per-task=4 --mem=32G --time=01:00:00 \
+        --wrap "module load apptainer && apptainer exec -B ${OUTPUT_DIR},${SCRIPT_DIR} ${CONTAINER} python ${SCRIPT_DIR}/figures/plot_violins.py --d7-5 ${D7_5_H5AD} --output-dir ${FIGURES_OUTDIR}/violins")
+    echo "  Submitted violin plots job \$vln_job (dep: \${classify_dep:-none})"
+fi
 LAUNCHER
     )
     echo "  Submitted preprocessing launcher job $job_id"
@@ -518,5 +532,35 @@ else
             --d7-5  "${D7_5_H5AD}" \
             --d7-11 "${D7_11_H5AD}" \
             --output-dir "${FIGURES_OUTDIR}/dotplots"
+    fi
+fi
+
+echo ""
+echo "=== Stage 10: Violin plots ==="
+
+VLN_SENTINEL="${FIGURES_OUTDIR}/violins/D7_5_RV_CSB_violins.png"
+
+if [ "$FORCE" = "false" ] && [ -f "$VLN_SENTINEL" ]; then
+    echo "  Violin figures exist, skipping (use --force to regenerate)"
+elif [ ! -f "$D7_5_H5AD" ]; then
+    if [ "$MODE" = "slurm" ]; then
+        echo "  Violin job queued inside the preprocessing launcher (runs after classification)"
+    else
+        echo "  Classified h5ad files not found — cannot generate violin plots"
+    fi
+else
+    mkdir -p "${FIGURES_OUTDIR}/violins"
+    if [ "$MODE" = "slurm" ]; then
+        vln_job=$(sbatch --parsable \
+            --job-name="fig_vlns" \
+            --partition=prod_short,prod_med,prod_long \
+            --cpus-per-task=4 --mem=32G --time=01:00:00 \
+            --wrap "module load apptainer && apptainer exec -B ${FIG_BIND} ${CONTAINER} python ${SCRIPT_DIR}/figures/plot_violins.py --d7-5 ${D7_5_H5AD} --output-dir ${FIGURES_OUTDIR}/violins")
+        echo "  Submitted violin plots job $vln_job"
+    else
+        singularity exec -B "${FIG_BIND}" "${CONTAINER}" \
+            python "${SCRIPT_DIR}/figures/plot_violins.py" \
+            --d7-5 "${D7_5_H5AD}" \
+            --output-dir "${FIGURES_OUTDIR}/violins"
     fi
 fi
