@@ -63,8 +63,8 @@ VIOLIN_GROUPS_D7_5 = {
 }
 
 VIOLIN_GROUPS_D7_11 = {
-    "LOH": ["PAPPA2", "SIM2", "CLDN10"],
-    "DT":  ["CALB1", "SLC8A1", "GATA3"],
+    "LOH": ["CLDN10", "SIM2", "PAPPA2"],
+    "DT":  ["GATA3",  "SLC8A1", "CALB1"],
 }
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
