@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """
-Generate per-sample UMAP figures for D7+5, D7+11, and D7+11 distal subtypes.
+Generate UMAP figures for D7+5, D7+11, and D7+11 distal subtypes.
 
-Each figure has one subplot per sample in the canonical FGF/WNT order.
-Cells are coloured by cell type using the shared CELL_TYPE_COLOURS palette.
-No grey background — only the cells of interest are plotted.
-
-Three output PNGs:
-  D7_5_umap_by_sample.png
-  D7_11_umap_by_sample.png
-  D7_11_distal_umap_by_sample.png  (only cells with a cell_type_distal value)
+Output PNGs (all 300 dpi):
+  D7_5_umap_overview.png           — 3 panels: cell type | CHIR | DKCC
+  D7_5_umap_by_sample.png          — one subplot per sample, coloured by cell type
+  D7_11_umap_overview.png          — 3 panels: cell type | CHIR | DKCC
+  D7_11_umap_by_sample.png         — one subplot per sample, coloured by cell type
+  D7_11_distal_umap_by_sample.png  — distal cells only, coloured by cell_type_distal
 
 Usage:
     python figures/plot_umaps.py \\
@@ -70,6 +68,12 @@ DISTAL_CLUSTER_ORDER = [
     "Cluster 1", "Cluster 2", "Cluster 3",
     "Cluster 4", "Cluster 5", "Cluster 6",
 ]
+
+# ─── CHIR remapping ───────────────────────────────────────────────────────────
+
+CHIR_REMAP    = {"H": "WNT_OFF", "HC": "WNT_ON"}
+CHIR_COLOURS  = {"WNT_OFF": "#4477AA", "WNT_ON": "#EE6677"}
+CHIR_FALLBACK = "#AAAAAA"
 
 # ─── Layout / style ───────────────────────────────────────────────────────────
 
@@ -206,6 +210,96 @@ def plot_umap_by_sample(adata, obs_key, out_path, fig_title, preferred_order, po
     print(f"  Saved → {out_path}")
 
 
+# ─── Overview: cell type | CHIR | DKCC ───────────────────────────────────────
+
+def plot_umap_overview(adata, timepoint_label, out_path):
+    """
+    Three-panel UMAP of the full dataset (no sample split):
+      1. Cell type
+      2. CHIR condition (H → WNT_OFF, HC → WNT_ON)
+      3. DKCC — if the column is absent a placeholder message is shown instead.
+    """
+    xlim, ylim = _axis_limits(adata)
+    umap_x = adata.obsm["X_umap"][:, 0]
+    umap_y = adata.obsm["X_umap"][:, 1]
+
+    fig, axes = plt.subplots(1, 3, figsize=(3 * SUBPLOT_W + 0.5, SUBPLOT_H + 1.5))
+
+    # ── Panel 1: cell type ────────────────────────────────────────────────────
+    ax = axes[0]
+    types_present = set(adata.obs["cell_type"].dropna().unique())
+    ordered_types = _type_order(types_present, CELL_TYPE_ORDER)
+    color_map = {t: get_hex(t) for t in ordered_types}
+    for ct in ordered_types:
+        mask = (adata.obs["cell_type"] == ct).values
+        if mask.any():
+            ax.scatter(umap_x[mask], umap_y[mask], c=color_map[ct],
+                       s=POINT_SIZE, linewidths=0, rasterized=True)
+    ax.set_xlim(xlim)
+    ax.set_ylim(ylim)
+    ax.set_axis_off()
+    ax.set_title("Cell type", fontsize=10, pad=4)
+    handles = [mpatches.Patch(facecolor=color_map[t], label=t) for t in ordered_types]
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.02),
+              ncol=3, fontsize=6, frameon=False)
+
+    # ── Panel 2: CHIR ─────────────────────────────────────────────────────────
+    ax = axes[1]
+    if "chir" in adata.obs.columns:
+        chir_labels = adata.obs["chir"].map(lambda v: CHIR_REMAP.get(str(v), str(v)))
+        for label in chir_labels.unique():
+            colour = CHIR_COLOURS.get(label, CHIR_FALLBACK)
+            mask = (chir_labels == label).values
+            if mask.any():
+                ax.scatter(umap_x[mask], umap_y[mask], c=colour,
+                           s=POINT_SIZE, linewidths=0, rasterized=True, label=label)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.02),
+                  ncol=2, fontsize=8, frameon=False)
+    else:
+        ax.text(0.5, 0.5, "chir not in adata", transform=ax.transAxes,
+                ha="center", va="center", fontsize=9, color="grey")
+    ax.set_xlim(xlim)
+    ax.set_ylim(ylim)
+    ax.set_axis_off()
+    ax.set_title("CHIR (WNT condition)", fontsize=10, pad=4)
+
+    # ── Panel 3: DKCC ─────────────────────────────────────────────────────────
+    ax = axes[2]
+    if "DKCC" not in adata.obs.columns:
+        ax.text(0.5, 0.5,
+                "DKCC not in adata.\nPass in processed h5ad\nto plot this.",
+                transform=ax.transAxes, ha="center", va="center",
+                fontsize=9, color="grey", linespacing=1.6)
+    else:
+        dkcc = adata.obs["DKCC"]
+        try:
+            vals = dkcc.astype(float).values
+            sc_obj = ax.scatter(umap_x, umap_y, c=vals, s=POINT_SIZE,
+                                linewidths=0, rasterized=True, cmap="viridis")
+            plt.colorbar(sc_obj, ax=ax, shrink=0.6, pad=0.02, label="DKCC")
+        except (ValueError, TypeError):
+            cats = sorted(dkcc.dropna().unique())
+            cmap = plt.get_cmap("tab10", len(cats))
+            col_map = {c: cmap(i) for i, c in enumerate(cats)}
+            for cat in cats:
+                mask = (dkcc == cat).values
+                if mask.any():
+                    ax.scatter(umap_x[mask], umap_y[mask], c=[col_map[cat]],
+                               s=POINT_SIZE, linewidths=0, rasterized=True, label=str(cat))
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.02),
+                      ncol=3, fontsize=6, frameon=False)
+    ax.set_xlim(xlim)
+    ax.set_ylim(ylim)
+    ax.set_axis_off()
+    ax.set_title("DKCC", fontsize=10, pad=4)
+
+    fig.suptitle(f"{timepoint_label} — overview", fontsize=13, y=1.01)
+    plt.tight_layout()
+    plt.savefig(Path(out_path), bbox_inches="tight", dpi=FIG_DPI)
+    plt.close("all")
+    print(f"  Saved → {out_path}")
+
+
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 def main():
@@ -223,7 +317,10 @@ def main():
     adata_d11 = sc.read_h5ad(args.d7_11)
     print(f"  {len(adata_d11):,} cells")
 
-    print("\nPlotting D7+5…")
+    print("\nPlotting D7+5 overview (cell type | CHIR | DKCC)…")
+    plot_umap_overview(adata_d5, "D7+5", out_dir / "D7_5_umap_overview.png")
+
+    print("Plotting D7+5 by sample…")
     plot_umap_by_sample(
         adata_d5,
         obs_key="cell_type",
@@ -233,7 +330,10 @@ def main():
         point_size=POINT_SIZE
     )
 
-    print("Plotting D7+11…")
+    print("Plotting D7+11 overview (cell type | CHIR | DKCC)…")
+    plot_umap_overview(adata_d11, "D7+11", out_dir / "D7_11_umap_overview.png")
+
+    print("Plotting D7+11 by sample…")
     plot_umap_by_sample(
         adata_d11,
         obs_key="cell_type",
