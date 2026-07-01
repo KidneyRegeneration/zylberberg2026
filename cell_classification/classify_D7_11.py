@@ -83,6 +83,7 @@ DISTAL_CLUSTER_ORDER = ["Cluster 1", "Cluster 2", "Cluster 3",
 
 # Translation from the named types stored in D7_11_distal_labels.csv
 # to the Cluster N display labels.
+
 NAMED_TO_CLUSTER = {
     "LOH/Macula Densa": "Cluster 1",
     "TAL":              "Cluster 2",

@@ -24,18 +24,16 @@ CELL_TYPE_COLOURS = {
     "Unassigned1": (1, 1, 0),
     "Unassigned2": (0, 0, 1),
     "Distal RV":   (0, 0, 1),
-    "LOH":         (0.998, 0.197, 0.495),
+    "LOH":         (0.17, 0.66, 1),
 
     # Distal subtypes (cell_type_distal = "Cluster N")
-    # Colours from colour_map_distal.py; cluster assignments from NAMED_TO_CLUSTER:
-    #   Cluster 1 = LOH/Macula Densa, Cluster 2 = TAL, Cluster 3 = TAL/DCT,
-    #   Cluster 4 = DT,               Cluster 5 = Late DT, Cluster 6 = CNT
-    "Cluster 1":   (0.776, 0.004, 0.102),  # LOH/Macula Densa
-    "Cluster 2":   (1.0,   0.0,   1.0),    # TAL
-    "Cluster 3":   (0.267, 0.557, 0.592),  # TAL/DCT
-    "Cluster 4":   (0.502, 0.0,   0.773),  # DT
-    "Cluster 5":   (0.443, 0.98,  0.914),  # Late DT
-    "Cluster 6":   (0.275, 1.0,   0.133),  # CNT
+
+    "Cluster 1":   (0.776, 0.004, 0.102),  
+    "Cluster 2":   (1.0,   0.0,   1.0),  
+    "Cluster 3":    (0.267, 0.557, 0.592), 
+    "Cluster 4":    (0.502, 0.0,   0.773),
+    "Cluster 5":   (0.443, 0.98,  0.914), 
+    "Cluster 6":   (0.275, 1.0,   0.133),  
 }
 
 

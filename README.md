@@ -208,6 +208,35 @@ The `_reference_embeddings.h5ad` files contain the UMAP coordinates and Leiden c
 
 ---
 
+## REPRODUCE FIGURES ONLY
+
+The upstream steps (Cell Ranger, CellBender, preprocessing, integration, and cell classification) involve small sources of stochasticity — in particular Cell Ranger's internal read assignment and CellBender's variational inference — that mean exact numerical results may differ slightly between runs even on the same hardware.
+
+To reproduce the **published figures exactly** without re-running the full pipeline, download the processed h5ad files from GEO and pass them directly to `reproduce.sh` using the `--figures-only` flag:
+
+```bash
+bash reproduce.sh \
+    --figures-only \
+    --d7-5-h5ad  /path/to/D7_5_classified.h5ad \
+    --d7-11-h5ad /path/to/D7_11_classified.h5ad \
+    --output-dir /path/to/figures_output \
+    --container  ghcr.io/kidneyregeneration/zylberberg2026:main
+```
+
+This skips all preprocessing stages (stages 1–6) and runs only the three figure-generation scripts:
+
+| Stage | Script | Output subdirectory |
+|-------|--------|---------------------|
+| 7 — UMAP panels | `figures/plot_umaps.py` | `figures_output/figures/umaps/` |
+| 8 — Proportion barplots | `figures/plot_proportions.py` | `figures_output/figures/proportions/` |
+| 9 — Dotplots | `figures/plot_dotplots.py` | `figures_output/figures/dotplots/` |
+
+In SLURM mode the three figure jobs are submitted immediately (no dependency chain needed). In local mode they run sequentially in the same shell.
+
+The `--fastq-dir`, `--ref`, `--probeset`, and `--cellbender-container` flags are **not** required when using `--figures-only`.
+
+---
+
 ## Preprocessing parameters
 
 | Parameter | Value |

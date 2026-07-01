@@ -44,6 +44,9 @@ from constants import (  # noqa: E402
 FIG_DPI    = 300
 BAR_HEIGHT = 0.65   # fraction of the y-slot used by each bar
 
+D7_5_SUBSET  = ["Distal RV", "ED", "NPC1", "NPC2", "PTA", "RV/CSB"]
+D7_11_SUBSET = ["DT", "LOH", "EDT", "EPT", "EPod", "EN", "NPC"]
+
 
 # ─── Helpers (shared with plot_umaps.py) ─────────────────────────────────────
 
@@ -186,7 +189,7 @@ def main():
     adata_d11 = sc.read_h5ad(args.d7_11)
     print(f"  {len(adata_d11):,} cells")
 
-    print("\nPlotting D7+5 proportions…")
+    print("\nPlotting D7+5 proportions (all groups)…")
     plot_proportions(
         adata_d5,
         obs_key="cell_type",
@@ -194,11 +197,27 @@ def main():
         preferred_order=CELL_TYPE_ORDER,
     )
 
-    print("Plotting D7+11 proportions…")
+    print("Plotting D7+5 proportions (subset)…")
+    plot_proportions(
+        adata_d5[adata_d5.obs["cell_type"].isin(D7_5_SUBSET)],
+        obs_key="cell_type",
+        out_path=out_dir / "D7_5_proportions_kidneyonly.png",
+        preferred_order=CELL_TYPE_ORDER,
+    )
+
+    print("Plotting D7+11 proportions (all groups)…")
     plot_proportions(
         adata_d11,
         obs_key="cell_type",
         out_path=out_dir / "D7_11_proportions.png",
+        preferred_order=CELL_TYPE_ORDER,
+    )
+
+    print("Plotting D7+11 proportions (subset)…")
+    plot_proportions(
+        adata_d11[adata_d11.obs["cell_type"].isin(D7_11_SUBSET)],
+        obs_key="cell_type",
+        out_path=out_dir / "D7_11_proportions_kidneyonly.png",
         preferred_order=CELL_TYPE_ORDER,
     )
 

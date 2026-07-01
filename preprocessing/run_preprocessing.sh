@@ -329,6 +329,9 @@ echo "=== Stage 5: Cell classification ==="
 CLASSIFY_OUTDIR="${OUTPUT_DIR}/cell_classification"
 mkdir -p "$CLASSIFY_OUTDIR"
 
+CLASSIFY_JOB_D7_5=""
+CLASSIFY_JOB_D7_11=""
+
 for timepoint in "D7_5" "D7_11"; do
     embed_output="${int_outdir}/${timepoint}_integrated_reference_embeddings.h5ad"
     classify_script="${CLASSIFY_DIR}/classify_${timepoint}.py"
@@ -391,6 +394,10 @@ for timepoint in "D7_5" "D7_11"; do
             --cpus-per-task=4 --mem=32G --time=01:00:00 \
             --wrap "$WRAP_CMD")
         echo "    Submitted classification job $job_id"
+        case "$timepoint" in
+            D7_5)  CLASSIFY_JOB_D7_5="$job_id"  ;;
+            D7_11) CLASSIFY_JOB_D7_11="$job_id" ;;
+        esac
     else
         singularity exec -B "$BINDS" "$CONTAINER" \
             python "${classify_script}" \
@@ -400,6 +407,11 @@ for timepoint in "D7_5" "D7_11"; do
             ${distal_arg}
     fi
 done
+
+if [ "$MODE" = "slurm" ]; then
+    printf 'D7_5=%s\nD7_11=%s\n' "$CLASSIFY_JOB_D7_5" "$CLASSIFY_JOB_D7_11" \
+        > "${OUTPUT_DIR}/.classify_job_ids"
+fi
 
 echo ""
 echo "=== Pipeline complete ==="
