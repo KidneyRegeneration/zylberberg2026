@@ -1,6 +1,6 @@
 # zylberberg2026
 
-Code to reproduce the single-cell RNA-seq data processing in Zylberberg et al. (2026). Raw sequencing data are deposited on GEO under accession **GSE\_\_\_\_\_\_** (pending).
+Code to reproduce the single-cell RNA-seq data processing in Zylberberg et al. (2026). Raw sequencing data are deposited on GEO under accession **GSE332755** .
 
 The pipeline runs in three sequential stages:
 
